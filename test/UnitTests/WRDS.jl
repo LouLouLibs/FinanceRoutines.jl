@@ -51,6 +51,36 @@
 
         # discrepancy in nrow with df_msf_v2 ...
 
+        # -- delisting columns
+        @test all(c -> c in names(df_msf_v2),
+            ["mthdelflg", "mthretflg", "delret", "delactiontype", "delreasontype"])
+
+        # mthdelflg only ever takes CRSP's six documented values
+        @test isempty(setdiff(unique(skipmissing(df_msf_v2.mthdelflg)),
+                              ["A","G","M","N","P","V"]))
+
+        # the stkdelists join is 1:1 and must not duplicate rows
+        df_nodelist = import_MSF_v2(wrds_conn; date_range = date_range_test, delisting = false)
+        @test nrow(df_nodelist) == nrow(df_msf_v2)
+        @test !("delret" in names(df_nodelist))
+        @test "mthdelflg" in names(df_nodelist)
+        @test "datem" in names(df_nodelist)
+
+        # -- delisting adjustment
+        build_MSF_v2!(df_msf_v2)
+
+        # untouched wherever CRSP already handled it
+        ok = subset(df_msf_v2, :mthret_adj_src => ByRow(==(:crsp)))
+        @test all(isequal.(ok.mthret, ok.mthret_adj))
+
+        # permno 87232 delisted 2001-01 with MthDelFlg 'G': mthret is +1.0, delret is -0.684427
+        g = subset(df_msf_v2, :permno => ByRow(==(87232)),
+                              :mthdelflg => ByRow(isequal("G")))
+        @test nrow(g) == 1
+        @test g.mthret_adj_src[1] == :delret
+        @test !isequal(g.mthret[1], g.mthret_adj[1])
+        @test Float64(g.mthret_adj[1]) ≈ -0.368854 atol=1e-5
+
     end
 
 

@@ -404,10 +404,7 @@ end
 
 # --------------------------------------------------------------------------------------------------
 """
-    import_MSF_v2(wrds_conn; date_range, variables, logging_level)
-    import_MSF_v2(;
-        date_range::Tuple{Date, Date} = (Date("1900-01-01"), Dates.today()),
-        variables::String = "", user="", password="")
+    import_MSF_v2(wrds_conn; date_range, variables, delisting, logging_level)
 
 Import the CRSP Monthly Stock File (MSF) from CRSP on WRDS PostGres server from the version 2.0 CIZ files
 
@@ -417,14 +414,25 @@ Import the CRSP Monthly Stock File (MSF) from CRSP on WRDS PostGres server from 
 # Keywords
 - `date_range::Tuple{Date, Date}`: A tuple of dates to select data (limits the download size)
 - `variables::Vector{String}`: A vector of String of additional variable to include in the download
+- `delisting::Bool`: also download `crsp.stkdelists` and attach the delisting event columns
+  (`delret`, `delactiontype`, `delreasontype`, `delstatustype`, `delretmisstype`). Default `true`.
+  Required by [`build_MSF_v2!`](@ref) to adjust `G`-flagged months.
 - `logging_level::Symbol`: How to log results
 
 # Returns
 - `df_msf_final::DataFrame`: DataFrame with msf crsp file
+
+!!! note "Delisting returns"
+    `mthret` is CRSP's value, unmodified. CRSP folds the delisting return into it for most
+    delisting months, but `mthdelflg` records two exceptions: `G` excludes a delisting return
+    that is nonetheless known, and `M` marks one that is unavailable. Call [`build_MSF_v2!`](@ref)
+    to add an adjusted return, or read `mthdelflg` and handle it yourself. The SIZ to CIZ demo
+    page walks through the comparison with the legacy files.
 """
 function import_MSF_v2(wrds_conn::Connection;
     date_range::Tuple{Date, Date} = (Date("1900-01-01"), Dates.today()),
     variables::Vector{String} = [""],
+    delisting::Bool = true,
     logging_level::Symbol = :debug, # either none, debug, info etc... tbd
     )
 
@@ -434,8 +442,10 @@ function import_MSF_v2(wrds_conn::Connection;
     # the easy way
     @debug "Getting monthly stock file (CIZ) ... msf_v2"
     msf_v2_columns = _get_postgres_columns("crsp", "msf_v2"; wrds_conn=wrds_conn) |> sort
+    # mthdelflg / mthretflg are already columns on crsp.msf_v2, so they cost nothing extra:
+    # mthdelflg records whether the delisting return is included in mthret (see build_MSF_v2!)
     col_select = ["permno", "hdrcusip", "mthcaldt", "mthprc", "mthret", "mthcap", "shrout",
-        "mthretx", "mthprevcap", "mthprevprc", "permco"]
+        "mthretx", "mthprevcap", "mthprevprc", "permco", "mthdelflg", "mthretflg"]
     col_query = @p vcat(col_select, variables) |> 
         uppercase.(__) |> filter(!isempty) |> filter(_ ∈ msf_v2_columns)
     # note that selecting all variables to download here is a lot slower than with msf_v1 because of the many more variables ...
@@ -456,56 +466,32 @@ function import_MSF_v2(wrds_conn::Connection;
     # ----------------------------------------------------------------------------------------------
 
 
-    #=
     # ----------------------------------------------------------------------------------------------
-    # the hard way
-    # ------
-    @debug "Getting monthly stock file (CIZ) ... stkmthsecuritydata"
-    msf_columns = _get_postgres_columns("crsp", "stkmthsecuritydata"; wrds_conn=wrds_conn) # download potential columns
-    # msf_columns = _get_postgres_columns("crsp", "msf_v2"; wrds_conn=wrds_conn) # this one is pre-merged!
-    msf_columns = join(uppercase.(msf_columns), ", ")
+    # Delisting events.
+    #
+    # CIZ folds delisting returns into mthret for most delisting months, but MthDelFlg 'G' excludes
+    # a known DelRet and 'M' has none available. crsp.stkdelists holds exactly one event per
+    # permno-month (verified: 29,833 permno-months, all n=1), so this join cannot duplicate rows.
+    # The table is small (~35k rows), so it is pulled unfiltered.
+    if delisting
+        @debug "Getting delisting events (CIZ) ... stkdelists"
+        postgre_query_delist = """
+            SELECT PERMNO, DELISTINGDT, DELRET, DELACTIONTYPE, DELREASONTYPE,
+                   DELSTATUSTYPE, DELRETMISSTYPE
+                FROM crsp.stkdelists
+        """
+        df_delist = execute(wrds_conn, postgre_query_delist) |> DataFrame
+        transform!(df_delist,
+            names(df_delist, check_integer.(eachcol(df_delist))) .=>
+                (x->convert.(Union{Missing, Int}, x));
+            renamecols = false)
+        transform!(df_delist, :delistingdt => ByRow(MonthlyDate) => :datem)
+        select!(df_delist, Not(:delistingdt))
 
-    # legacy SIZ to CIZ conversion of shrcd flag (see doc)    
-    #                   conversion of exchcd flag (see doc)
-    postgre_query_msf = """
-        SELECT $msf_columns
-            FROM crsp.stkmthsecuritydata
-            WHERE MTHCALDT >= '$(string(date_range[1]))' AND MTHCALDT <= '$(string(date_range[2]))'
-              AND SHARETYPE = 'NS' AND SECURITYTYPE = 'EQTY' AND SECURITYSUBTYPE = 'COM' 
-              AND USINCFLG = 'Y' AND ISSUERTYPE IN ('ACOR', 'CORP')
-              AND PRIMARYEXCH IN ('N', 'A', 'Q') AND CONDITIONALTYPE = 'RW' AND TRADINGSTATUSFLG = 'A'
-    """
-    df_msf_v2 = execute(wrds_conn, postgre_query_msf) |> DataFrame;
-    transform!(df_msf_v2,     # clean up the dataframe
-        names(df_msf_v2, check_integer.(eachcol(df_msf_v2))) .=> (x->convert.(Union{Missing, Int}, x));
-        renamecols = false);
-
-    # subset!(df_msf_v2, [:sharetype, :securitytype, :securitysubtype, :usincflg, :issuertype] => 
-    #                 ByRow( (sh, sec, secsub, usinc, issue) -> 
-    #                 sh == "NS" && sec == "EQTY" && secsub == "COM" && usinc == "Y" && issue ∈ ["ACOR", "CORP"]) )
-    # # legacy SIZ to CIZ conversion of exchcd flag (see doc)
-    # subset!(df_msf_v2, 
-    #     :primaryexch => ByRow(p -> p ∈ ["N", "A", "Q"]), 
-    #     :conditionaltype => ByRow(c -> c == "RW"), :tradingstatusflg => ByRow(t -> t == "A") )
-
-    
-    # -- need to get shrout
-    # stkshares = _get_postgres_columns("crsp", "stkshares"; wrds_conn=wrds_conn)
-    postgre_query_stkshares = """
-    SELECT * FROM crsp.stkshares
-        WHERE SHRSTARTDT >= '$(string(date_range[1]))' AND SHRENDDT <= '$(string(date_range[2]))'
-    """
-    # df_stkshares = execute(wrds_conn, postgre_query_stkshares) |> DataFrame;
-    df_stkshares = execute(wrds_conn, "SELECT permno, shrstartdt, shrenddt, shrout FROM crsp.stkshares") |> DataFrame;
-
-    # -- no need for delisting returns (already integrated)
-    @time df_msf_v2 = FlexiJoins.innerjoin(
-        (disallowmissing(df_msf_v2, :mthcaldt),
-         disallowmissing(select(df_stkshares, :permno, :shrstartdt, :shrenddt, :shrout), 
-                         [:permno, :shrstartdt, :shrenddt]) ),
-        by_key(:permno) & by_pred(:mthcaldt, ∈, x->x.shrstartdt..x.shrenddt) )
+        transform!(df_msf_v2, :mthcaldt => ByRow(MonthlyDate) => :datem)
+        df_msf_v2 = leftjoin(df_msf_v2, df_delist, on = [:permno, :datem])
+    end
     # ----------------------------------------------------------------------------------------------
-    =#
 
 
     # ----------------------------------------------------------------------------------------------
@@ -540,26 +526,38 @@ function import_MSF_v2(wrds_conn::Connection;
     # ----------------------------------------------------------------------------------------------
     # only include siccd/naics if they exist in the DataFrame
     optional_cols = intersect([:siccd, :naics], Symbol.(names(df_msf_v2)))
+    # delisting event columns, present only when `delisting=true`
+    delist_cols = intersect(
+        [:delret, :delactiontype, :delreasontype, :delstatustype, :delretmisstype],
+        Symbol.(names(df_msf_v2)))
+    # `datem` already exists when the delisting join ran; build it here otherwise so that the
+    # column survives the select! below (downstream `link_MSF` relies on it)
+    "datem" in names(df_msf_v2) ||
+        transform!(df_msf_v2, :mthcaldt => ByRow(MonthlyDate) => :datem)
     var_select = vcat(
         :permno,   # Security identifier
         :mthcaldt, # Date of the observation
+        :datem,
         :mthret, # Return
         :mthretx, # Return excluding dividends
         :shrout, # Shares outstanding (in thousands)
         :mthprc,
         :mthcap,
         :mthprevcap,
+        :mthdelflg, # A/P/V include the delisting return in mthret, G/M exclude it
+        :mthretflg, # DE marks a delisting month
         # :mthvol, :mthprcvol # volume and price volume
         optional_cols,
+        delist_cols,
         Symbol.(intersect(variables, names(df_msf_v2)))
     )
+    var_select = intersect(unique(var_select), Symbol.(names(df_msf_v2)))
 
     @p df_msf_v2 |> select!(__, var_select) |> sort!(__, [:permno, :mthcaldt]) |>
         disallowmissing!(__, [:mthcaldt])
     if "naics" in names(df_msf_v2)
         transform!(df_msf_v2, :naics => (x -> replace(x, "0" => missing)) => :naics)
     end
-    transform!(df_msf_v2, :mthcaldt => ByRow(MonthlyDate) => :datem)
     # ----------------------------------------------------------------------------------------------
 
 
