@@ -6,6 +6,8 @@
 # importing them directly, since they are package deps and not test-target deps.
 # --------------------------------------------------------------------------------------------------
 
+import DataFrames: DataFrame, Not
+
 const _adj    = FinanceRoutines._adjust_delisting_return
 const _Dec    = FinanceRoutines.Decimal
 const _Str3   = FinanceRoutines.String3
@@ -95,6 +97,67 @@ const _Str7   = FinanceRoutines.String7
     @testset "inline string types compare correctly" begin
         @test _adj(0.5, _Str3("G"), -1.0, _Str3("GDR"), _Str7("BKPY")) == (-1.0, :delret)
         @test _adj(0.03, _Str3("M"), missing, _Str3("MER"), _Str7("UNAV")) == (0.03, :unavailable)
+    end
+
+    @testset "build_MSF_v2!" begin
+
+        df = DataFrame(
+            permno        = [1, 2, 3, 4, 5, 6],
+            mthret        = [0.05, 1.0, 0.10, -0.000777, 0.03, 0.02],
+            mthdelflg     = ["N", "G", "M", "V", "M", "A"],
+            delret        = [missing, -0.684427, missing, -0.068685, missing, -0.01],
+            delactiontype = [missing, "GDR", "GDR", "MER", "MER", "MER"],
+            delreasontype = [missing, "LP", "BKPY", "UNAV", "UNAV", "UNAV"],
+        )
+
+        build_MSF_v2!(df)
+
+        @test "mthret_adj"     in names(df)
+        @test "mthret_adj_src" in names(df)
+
+        # mthret itself must be untouched
+        @test df.mthret == [0.05, 1.0, 0.10, -0.000777, 0.03, 0.02]
+
+        @test df.mthret_adj_src == [:crsp, :delret, :imputed, :partial, :unavailable, :crsp]
+        @test df.mthret_adj[1] ≈ 0.05
+        @test df.mthret_adj[2] ≈ -0.368854 atol=1e-6
+        @test df.mthret_adj[3] ≈ -0.23
+        @test df.mthret_adj[4] ≈ -0.000777
+        @test df.mthret_adj[5] ≈ 0.03
+        @test df.mthret_adj[6] ≈ 0.02
+
+        # provenance is never missing and only takes documented values
+        @test !any(ismissing, df.mthret_adj_src)
+        @test isempty(setdiff(unique(df.mthret_adj_src),
+                              [:crsp, :delret, :imputed, :partial, :unavailable]))
+
+        # the documented SIZ-matching recipe works
+        df2 = build_MSF_v2(df[:, Not([:mthret_adj, :mthret_adj_src])])
+        df2.mthret_adj[df2.mthret_adj_src .== :unavailable] .= -1.0
+        @test df2.mthret_adj[5] ≈ -1.0
+        @test df2.mthret_adj[1] ≈ 0.05   # untouched
+
+        # non-mutating variant leaves the input alone
+        df3 = DataFrame(mthret = [0.5], mthdelflg = ["G"], delret = [-1.0],
+                        delactiontype = ["GDR"], delreasontype = ["BKPY"])
+        out = build_MSF_v2(df3)
+        @test !("mthret_adj" in names(df3))
+        @test out.mthret_adj[1] ≈ -1.0
+
+        # works without the stkdelists columns (import_MSF_v2(delisting=false))
+        df4 = DataFrame(mthret = [0.05, 0.10], mthdelflg = ["N", "M"])
+        build_MSF_v2!(df4)
+        @test df4.mthret_adj_src == [:crsp, :unavailable]
+        @test df4.mthret_adj ≈ [0.05, 0.10]
+
+        # the imputation value is configurable end to end
+        df5 = build_MSF_v2(df[:, Not([:mthret_adj, :mthret_adj_src])];
+                           missing_delisting_return = nothing)
+        @test df5.mthret_adj_src[3] == :unavailable
+        @test df5.mthret_adj[3] ≈ 0.10
+
+        # missing required column is an error, with an actionable message
+        @test_throws ArgumentError build_MSF_v2!(DataFrame(mthret = [0.1]))
     end
 
 end

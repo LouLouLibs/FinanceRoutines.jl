@@ -273,6 +273,137 @@ end
 
 # --------------------------------------------------------------------------------------------------
 """
+    build_MSF_v2!(df; missing_delisting_return, save, clean_cols, verbose)
+
+Add delisting-adjusted returns to a CRSP CIZ monthly stock file (see [`import_MSF_v2`](@ref)).
+
+CRSP folds delisting returns into `mthret` for most delisting months, but not all. This function
+adds `mthret_adj`, together with `mthret_adj_src` recording how each value was produced.
+**`mthret` itself is never modified.**
+
+| `mthret_adj_src` | meaning |
+|:-----------------|:--------|
+| `:crsp`        | `mthret` as reported (`MthDelFlg` `N`, `A`, `P`, or no delisting) |
+| `:delret`      | a known `delret` was compounded in (`MthDelFlg == "G"`) |
+| `:imputed`     | `missing_delisting_return` was compounded in (performance-related `M`) |
+| `:partial`     | `mthret` kept; delisting return included but built from incomplete distributions (`V`) |
+| `:unavailable` | `mthret` kept; no delisting return exists and no convention applies |
+
+# Arguments
+- `df::AbstractDataFrame`: CIZ monthly data; requires `mthret` and `mthdelflg`. The columns
+  `delret`, `delactiontype` and `delreasontype` are used when present (they are returned by
+  `import_MSF_v2(...; delisting=true)`, which is the default).
+
+# Keywords
+- `missing_delisting_return::Union{Real,Nothing}`: value compounded in for performance-related
+  delistings with no reported delisting return. Defaults to `-0.30` following Shumway (1997).
+  Pass `nothing` to disable imputation.
+- `save::String`: write a gzipped copy to `\$save/msf_v2.csv.gz`.
+- `clean_cols::Bool`: convert `Decimal` columns to `Float64`.
+- `verbose::Bool`: print how many rows fell into each `mthret_adj_src` bucket.
+
+# Returns
+- `df::DataFrame`: the input, modified in place.
+
+# Examples
+```julia
+df = import_MSF_v2(wrds_conn; date_range = (Date("2000-01-01"), Date("2002-01-01")))
+build_MSF_v2!(df; verbose = true)
+
+# to reproduce the legacy SIZ -1.0 catch-all:
+df.mthret_adj[df.mthret_adj_src .== :unavailable] .= -1.0
+```
+
+See also [`build_MSF!`](@ref) for the legacy SIZ equivalent, which *replaces* rather than compounds
+because SIZ `dlret` is a monthly total whereas CIZ `delret` is a within-month event return.
+"""
+function build_MSF_v2!(
+    df::AbstractDataFrame;
+    missing_delisting_return::Union{Real,Nothing} = -0.30,
+    save::AbstractString = "",
+    clean_cols::Bool = false,
+    verbose::Bool = false
+    )
+
+    required = ["mthret", "mthdelflg"]
+    missing_cols = setdiff(required, names(df))
+    !isempty(missing_cols) && throw(ArgumentError(
+        "Missing required columns: $(join(missing_cols, ", ")). " *
+        "`import_MSF_v2` returns these; if you selected columns manually, keep `mthdelflg`."))
+
+    # the stkdelists columns are absent when import_MSF_v2 was called with delisting=false
+    event_cols = ["delret", "delactiontype", "delreasontype"]
+    has_events = isempty(setdiff(event_cols, names(df)))
+
+    if has_events
+        transform!(df,
+            AsTable([:mthret, :mthdelflg, :delret, :delactiontype, :delreasontype]) =>
+            ByRow(r -> _adjust_delisting_return(r.mthret, r.mthdelflg, r.delret,
+                    r.delactiontype, r.delreasontype;
+                    missing_delisting_return = missing_delisting_return)) =>
+            [:mthret_adj, :mthret_adj_src])
+    else
+        transform!(df,
+            AsTable([:mthret, :mthdelflg]) =>
+            ByRow(r -> _adjust_delisting_return(r.mthret, r.mthdelflg,
+                    missing, missing, missing;
+                    missing_delisting_return = missing_delisting_return)) =>
+            [:mthret_adj, :mthret_adj_src])
+    end
+
+    if verbose
+        counts = sort(combine(groupby(df, :mthret_adj_src), nrow => :n), :n, rev = true)
+        @info ". Delisting treatment applied to $(nrow(df)) security-months:"
+        for r in eachrow(counts)
+            println("    ", rpad(string(r.mthret_adj_src), 14), r.n)
+        end
+        !has_events && @info ". No delisting event columns found; " *
+            "call `import_MSF_v2(...; delisting=true)` to adjust G-flagged months."
+    end
+
+    if clean_cols
+        verbose && (@info ". Converting decimal type columns to Float64.")
+        for col in names(df)
+            if eltype(df[!, col]) == Union{Missing,Decimal} || eltype(df[!, col]) <: Union{Missing,AbstractFloat}
+                df[!, col] = convert.(Union{Missing,Float64}, df[!, col])
+            elseif eltype(df[!, col]) == Decimal || eltype(df[!, col]) <: AbstractFloat
+                df[!, col] = Float64.(df[!, col])
+            end
+        end
+    end
+
+    if !isempty(save)
+        !isdir(save) && throw(ArgumentError("save argument refers to a non-existing directory: $save"))
+        CSV.write(save * "/msf_v2.csv.gz", df, compress=true)
+    end
+
+    return df
+end
+
+# --
+"""
+    build_MSF_v2(df; missing_delisting_return, save, clean_cols, verbose)
+
+Non-mutating version of [`build_MSF_v2!`](@ref).
+"""
+function build_MSF_v2(
+    df::AbstractDataFrame;
+    missing_delisting_return::Union{Real,Nothing} = -0.30,
+    save::AbstractString = "",
+    clean_cols::Bool = false,
+    verbose::Bool = false
+    )
+
+    df_res = copy(df)
+    build_MSF_v2!(df_res; missing_delisting_return = missing_delisting_return,
+        save = save, clean_cols = clean_cols, verbose = verbose)
+    return df_res
+end
+# --------------------------------------------------------------------------------------------------
+
+
+# --------------------------------------------------------------------------------------------------
+"""
     import_MSF_v2(wrds_conn; date_range, variables, logging_level)
     import_MSF_v2(;
         date_range::Tuple{Date, Date} = (Date("1900-01-01"), Dates.today()),
