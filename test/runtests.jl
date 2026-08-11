@@ -20,6 +20,7 @@ const testsuite = [
     "PortfolioUtils",
     "Diagnostics",
     "EventStudy",
+    "CRSPDelisting",
 ]
 # --------------------------------------------------------------------------------------------------
 
