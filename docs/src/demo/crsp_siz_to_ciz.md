@@ -189,3 +189,114 @@ get_info_flag("TradingStatusFlg") |> see
 
 
 
+
+
+## Delisting returns
+
+This is the part of the migration most likely to change your results silently, because the two
+formats store, name, and *define* the delisting return differently.
+
+| | SIZ (CRSP 1.0) | CIZ (CRSP 2.0) |
+|:---|:---|:---|
+| Monthly table | `crsp.msf` | `crsp.msf_v2` |
+| Delisting data | separate `crsp.msedelist` | folded into the main series, plus `crsp.stkdelists` |
+| Delisting return field | `dlret` | `delret` |
+| **What that field means** | **full delisting-month return** | **within-month event return** |
+| Return in the delisting month | `ret` often missing | `mthret` always present |
+| How to combine | replace `ret` with `dlret` | already combined for `A`/`P`; compound for `G` |
+| Delisting code | one numeric `dlstcd` (100-591) | `delactiontype`, `delreasontype`, `delstatustype`, `delpaymenttype` |
+| Completeness flags | none | `mthdelflg`, `mthretflg` |
+| Return methodology | month-to-month, dividends reinvested at month end | compounded daily, dividends reinvested at ex-date |
+| Package entry point | `import_MSF` + `build_MSF!` → `ret_adj` | `import_MSF_v2` + `build_MSF_v2!` → `mthret_adj` |
+
+The field-meaning row is the trap. Because CIZ `delret` is an event return, it **compounds** with
+`mthret` rather than replacing it. Checked against CRSP on months where the delisting return *is*
+included, the compounded value reproduces `mthret` exactly for 98.7% of `A` months and 99.1% of `P`
+months, against 4.8% and 8.4% for replacement.
+
+### Worked example: Lehman Brothers, September 2008
+
+| | source | value |
+|:---|:---|---:|
+| SIZ monthly return | `crsp.msf.ret` | missing |
+| SIZ monthly delisting return | `crsp.msedelist.dlret` | -0.996768 |
+| SIZ daily delisting return | `crsp.dsedelist.dlret` | -0.600000 |
+| CIZ monthly return | `crsp.msf_v2.mthret` | -0.996768 |
+
+The SIZ *monthly* `dlret` and the CIZ `mthret` agree because both are full delisting-month figures.
+The SIZ *daily* `dlret` is the event return, which is what CIZ `delret` corresponds to. Across all
+matched months, SIZ `msedelist.dlret` matches CIZ `mthret` 85.5% (`A`) and 94.0% (`P`) of the time,
+but matches CIZ `stkdelists.delret` only 25.4% of the time. They are different quantities.
+
+### Matching the legacy results
+
+```julia
+const dr = (Date("2000-01-01"), Date("2002-01-01"))
+
+df_siz = import_MSF(wrds_conn; date_range = dr)
+build_MSF!(df_siz)                     # adds :ret_adj
+
+df_ciz = import_MSF_v2(wrds_conn; date_range = dr)
+build_MSF_v2!(df_ciz; verbose = true)  # adds :mthret_adj and :mthret_adj_src
+```
+
+SIZ assigns `-1.0` when the delisting return is unavailable and the delisting is not
+performance-related. The CIZ default keeps `mthret` instead, because that bucket contains mergers
+(`MER/UNAV`) and exchange-venue changes (`GDR/MVPAC`) where `-1.0` would invent a total loss. One
+line restores the legacy convention if you want it:
+
+```julia
+df_ciz.mthret_adj[df_ciz.mthret_adj_src .== :unavailable] .= -1.0
+```
+
+Use only what CRSP reports, with no imputation:
+
+```julia
+build_MSF_v2!(df_ciz; missing_delisting_return = nothing)
+```
+
+Or substitute a different value from the literature:
+
+```julia
+build_MSF_v2!(df_ciz; missing_delisting_return = -0.55)
+```
+
+Audit where the two versions disagree:
+
+```julia
+cmp = innerjoin(
+    select(df_siz, :permno, :datem, :ret_adj),
+    select(df_ciz, :permno, :datem, :mthret_adj, :mthret_adj_src),
+    on = [:permno, :datem])
+
+combine(groupby(cmp, :mthret_adj_src),
+    nrow => :n,
+    [:ret_adj, :mthret_adj] =>
+        ((a, b) -> mean(abs.(skipmissing(a .- b)))) => :mean_abs_diff)
+```
+
+The two versions are **not** expected to agree exactly even outside delisting months. CIZ compounds
+daily returns with dividends reinvested at the ex-date, while SIZ uses a month-to-month holding
+period with month-end reinvestment. CRSP's own comparison over 1926-2024 puts the median absolute
+difference at 0.00% across 5.15 million observations, and exactly 0.00% on non-distribution months
+without trading gaps, but a 25.92% mean on the 3,648 months flagged `mthretflg == "GP"`. Small
+differences are CRSP's, not the package's.
+
+### Performance-related delistings in CIZ terms
+
+The legacy SIZ set `dlstcd ∈ {500, 520, 551-574, 580, 584}` that `build_MSF!` uses corresponds
+exactly to:
+
+```julia
+delactiontype == "GDR" && delreasontype ∈
+    ("UNAV", "MVOT", "SHLD", "LP", "INSC", "INSF",
+     "CORQ", "DERE", "BKPY", "DELQ", "FING")
+```
+
+This must be matched as a pair. `GDR/UNAV` is `dlstcd` 500 and is performance-related, but
+`MER/UNAV` (14,496 mergers), `GLI/UNAV` (2,682 liquidations) and `GEX/UNAV` (1,067 exchange moves)
+are not. Matching on the reason alone would misclassify 18,245 events.
+
+The correspondence was derived by joining `crsp.stkdelists` to the legacy `crsp.msedelist` on
+`(permno, dlstdt)`: every `dlstcd` maps to a `(delactiontype, delreasontype)` pair with 0% or 100%
+purity.

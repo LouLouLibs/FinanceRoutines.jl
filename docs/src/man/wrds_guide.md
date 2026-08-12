@@ -32,6 +32,53 @@ select!(df_msf, :permno, :date, :datem, :ret, :mktcap)
 ```
 
 
+## Delisting returns
+
+`import_MSF_v2` returns CRSP's `mthret` unmodified. In the CIZ format CRSP folds the delisting
+return into that series for most delisting months, but `mthdelflg` records two exceptions:
+
+| `mthdelflg` | CRSP description | Delisting return in `mthret`? |
+|:---|:---|:---|
+| `A` | Amount - Return Included | yes |
+| `P` | Price - Return Included | yes |
+| `V` | Value Partial - Return Included | partially |
+| `G` | Gap - Return Excluded | **no**, though the value is known |
+| `M` | Missing - Return Excluded | no, and the value is unavailable |
+| `N` | Not Applicable | security was active |
+
+`G` months are rare but severe: the delisting return sits in `crsp.stkdelists` and is simply
+excluded from the compounded series. Over 1990 onwards there are 60 such months under the standard
+filters, and their average delisting return is -57.5% against an average reported `mthret` of
+-17.1%. One example is permno 87232 in January 2001, where `mthret` reports +100% and the delisting
+return is -68.4%.
+
+`build_MSF_v2!` adds `mthret_adj` and a provenance column:
+
+```julia
+df_msf = import_MSF_v2(wrds_conn; date_range = (date_init, Dates.today()))
+build_MSF_v2!(df_msf; verbose = true)
+```
+
+| `mthret_adj_src` | treatment | n (1990+) |
+|:---|:---|---:|
+| `:crsp` | `mthret` as reported | 2,139,121 |
+| `:delret` | a known `delret` compounded in | 60 |
+| `:imputed` | -0.30 compounded in, following Shumway (1997) | 685 |
+| `:partial` | `mthret` kept; delisting return incomplete | 114 |
+| `:unavailable` | `mthret` kept; no delisting return exists | 111 |
+
+To use only what CRSP reports, with no imputation:
+
+```julia
+build_MSF_v2!(df_msf; missing_delisting_return = nothing)
+```
+
+`import_DSF_v2` exposes `dlydelflg` and `dlyretmissflg` for the daily file. No adjustment is needed
+there: CIZ emits the delisting return as an ordinary `dlyret` observation on the delisting date.
+
+The [SIZ to CIZ guide](../demo/crsp_siz_to_ciz.md) compares this with the legacy files and shows how
+to reproduce the old conventions.
+
 ## Download the annual compustat funda file from WRDS
 
 ```julia
