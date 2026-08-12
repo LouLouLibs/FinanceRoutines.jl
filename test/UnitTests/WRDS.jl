@@ -105,6 +105,18 @@
         @test size(unique(day.(df_dsf_v2.dlycaldt)), 1) > 1
         @test all(map(s -> s in names(df_dsf_v2),
             lowercase.(["PERMNO", "DLYCALDT", "DLYRET", "DLYPRC", "DLYVOL", "DLYCAP"])))
+
+        # -- delisting visibility
+        @test all(c -> c in names(df_dsf_v2), ["dlydelflg", "dlyretmissflg"])
+        @test isempty(setdiff(unique(skipmissing(df_dsf_v2.dlydelflg)), ["Y", "N"]))
+        @test all(c -> c in names(df_dsf_v2), ["delret", "delactiontype", "delreasontype"])
+
+        # opt-out drops the event columns but keeps the flag, and does not change row count
+        df_nodelist = import_DSF_v2(wrds_conn; date_range = date_range_test_daily,
+                                    delisting = false)
+        @test nrow(df_nodelist) == nrow(df_dsf_v2)
+        @test "dlydelflg" in names(df_nodelist)
+        @test !("delret" in names(df_nodelist))
     end
 
 

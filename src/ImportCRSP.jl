@@ -609,20 +609,40 @@ end
 
 
 # --------------------------------------------------------------------------------------------------
+"""
+    import_DSF_v2(wrds_conn; date_range, delisting, logging_level)
+    import_DSF_v2(; date_range, delisting, logging_level, user, password)
+
+Import the CRSP Daily Stock File from WRDS in the version 2.0 CIZ format.
+
+# Keywords
+- `date_range::Tuple{Date, Date}`: A tuple of dates to select data (limits the download size)
+- `delisting::Bool`: also attach the `crsp.stkdelists` event columns on the delisting date.
+  Default `true`.
+- `logging_level::Symbol`: How to log results
+
+!!! note "Delisting returns"
+    Unlike the monthly file, the daily series needs no adjustment: CIZ emits the delisting return
+    as an ordinary `dlyret` observation on the delisting date. `dlydelflg` marks that date, and
+    `dlyretmissflg` records why a return could not be computed.
+"""
 function import_DSF_v2(wrds_conn::Connection;
     date_range::Tuple{Date, Date} = (Date("1900-01-01"), Dates.today()),
+    delisting::Bool = true,
     logging_level::Symbol = :debug, # either none, debug, info etc... tbd
     )
 
     date_range = _validate_date_range(date_range)
 
-    # could pick either way ... 
-    # dsf_columns = _get_postgres_columns("crsp", "dsf_v2"; wrds_conn=wrds_conn) |> sort
-    # stkmthsecuritydata_columns = _get_postgres_columns("crsp", "stkdlysecuritydata"; wrds_conn=wrds_conn) |> sort
+# set up the query for dsf
+# dlydelflg marks a delisting day; dlyretmissflg records why a return could not be computed.
+# resolved against the live schema so a missing flag column degrades instead of erroring.
+    col_query = _get_postgres_columns("crsp", "stkdlysecuritydata"; wrds_conn=wrds_conn,
+        prior_columns = ["PERMNO", "DLYCALDT", "DLYRET", "DLYPRC", "DLYVOL", "DLYCAP",
+                         "DLYDELFLG", "DLYRETMISSFLG"])
 
-# set up the query for msf
     postgre_query_dsf = """
-    SELECT PERMNO, DLYCALDT, DLYRET, DLYPRC, DLYVOL, DLYCAP
+    SELECT $(join(col_query, ", "))
         FROM crsp.stkdlysecuritydata
         WHERE DLYCALDT >= \$1 AND DLYCALDT <= \$2
     """
@@ -635,17 +655,37 @@ function import_DSF_v2(wrds_conn::Connection;
 
     disallowmissing!(df_dsf_v2, :dlycaldt)
 
+    # attach the delisting event record on the delisting date itself
+    if delisting
+        @debug "Getting delisting events (CIZ) ... stkdelists"
+        postgre_query_delist = """
+            SELECT PERMNO, DELISTINGDT, DELRET, DELACTIONTYPE, DELREASONTYPE,
+                   DELSTATUSTYPE, DELRETMISSTYPE
+                FROM crsp.stkdelists
+        """
+        df_delist = execute(wrds_conn, postgre_query_delist) |> DataFrame
+        transform!(df_delist,
+            names(df_delist, check_integer.(eachcol(df_delist))) .=>
+                (x->convert.(Union{Missing, Int}, x));
+            renamecols = false)
+        rename!(df_delist, :delistingdt => :dlycaldt)
+        df_dsf_v2 = leftjoin(df_dsf_v2, df_delist, on = [:permno, :dlycaldt])
+        sort!(df_dsf_v2, [:permno, :dlycaldt])
+    end
+
     return df_dsf_v2
 end
 
 # when there are no connections established
 function import_DSF_v2(;
     date_range::Tuple{Date, Date} = (Date("1900-01-01"), Dates.today()),
+    delisting::Bool = true,
     logging_level::Symbol = :debug,
     user::AbstractString = "", password::AbstractString = "")
 
     with_wrds_connection(user=user, password=password) do conn
-        import_DSF_v2(conn; date_range=date_range, logging_level=logging_level)
+        import_DSF_v2(conn; date_range=date_range, delisting=delisting,
+                      logging_level=logging_level)
     end
 end
 # ------------------------------------------------------------------------------------------
