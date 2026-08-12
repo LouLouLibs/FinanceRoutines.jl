@@ -50,14 +50,14 @@ Then we can import the monthly stock file.
 The new version of `FinanceRoutines.jl` supports pulling from the new `CIZ` file format.
 ```julia
 df_msf_v2 = import_MSF_v2(wrds_conn) # CHECK YOUR TWO STEP AUTHENTICATOR
-# 3826457×11 DataFrame
-#      Row │ permno  mthcaldt    mthret     mthretx    shrout   mthprc       mthcap         mthprevcap     siccd  naics    datem
-#          │ Int64   Date        Decimal?   Decimal?   Int64?   Decimal?     Decimal?       Decimal?       Int64  String?  MonthlyD…
-# ─────────┼─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-#        1 │  10000  1986-01-31   0.707317   0.707317     3680     4.375          16100           9430      3990  missing  1986-01
-#        2 │  10000  1986-02-28  -0.257143  -0.257143     3680     3.25           11960          16100      3990  missing  1986-02
-#        3 │  10000  1986-03-31   0.365385   0.365385     3680     4.4375         16330          11960      3990  missing  1986-03
-#        4 │  10000  1986-04-30  -0.098592  -0.098592     3793     4              15172          16330      3990  missing  1986-04
+# 3871129×18 DataFrame
+#  Row │ permno  mthcaldt    datem      mthret     mthretx    shrout  mthprc    mthcap    mthprevcap  mthdelflg  mthretflg  siccd   naics    delret    delactiontype  delreasontype  delstatustype  delretmisstype
+#      │ Int64   Date        MonthlyD…  Decimal?   Decimal?   Int64?  Decimal?  Decimal?  Decimal?    String?    String?    Int64?  String?  Decimal?  String?        String?        String?        String?
+# ─────┼───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+#    1 │  10000  1986-01-31  1986-01     0.707317   0.707317    3680    4.375      16100        9430  N          NS           3990  missing   missing  missing        missing        missing        missing
+#    2 │  10000  1986-02-28  1986-02    -0.257143  -0.257143    3680    3.25       11960       16100  N          CR           3990  missing   missing  missing        missing        missing        missing
+#    3 │  10000  1986-03-31  1986-03     0.365385   0.365385    3680    4.4375     16330       11960  N          CR           3990  missing   missing  missing        missing        missing        missing
+#    4 │  10000  1986-04-30  1986-04    -0.098592  -0.098592    3793    4          15172       16330  N          CR           3990  missing   missing  missing        missing        missing        missing
 ```
 
 Delisting returns are handled explicitly. CRSP's CIZ format folds them into `mthret` for most
