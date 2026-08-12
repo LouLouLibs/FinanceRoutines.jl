@@ -60,6 +60,19 @@ df_msf_v2 = import_MSF_v2(wrds_conn) # CHECK YOUR TWO STEP AUTHENTICATOR
 #        4 │  10000  1986-04-30  -0.098592  -0.098592     3793     4              15172          16330      3990  missing  1986-04
 ```
 
+Delisting returns are handled explicitly. CRSP's CIZ format folds them into `mthret` for most
+delisting months, but not all — `mthdelflg` records the exceptions. `build_MSF_v2!` adds an adjusted
+return along with a column saying how each value was produced:
+
+```julia
+build_MSF_v2!(df_msf_v2; verbose = true)
+# mthret_adj      delisting-adjusted return (mthret itself is left untouched)
+# mthret_adj_src  :crsp | :delret | :imputed | :partial | :unavailable
+```
+
+See the [SIZ to CIZ guide](https://eloualiche.github.io/FinanceRoutines.jl/stable/demo/crsp_siz_to_ciz/)
+for the comparison with the legacy files and for recipes that reproduce the old behaviour.
+
 On the other side, the package also allows pulling from the compustat funda file:
 ```julia
 df_funda = import_Funda(wrds_conn);
