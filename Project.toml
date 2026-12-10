@@ -25,8 +25,8 @@ WeakRefStrings = "ea10d353-3f73-51f8-a26c-33c1cb351aa5"
 ZipFile = "a5390f91-8eb1-5f08-bee0-b1d1ffed6cea"
 
 [compat]
-BazerData = "0.7"
-CSV = "0.10"
+BazerData = "0.7, 0.8"
+CSV = "1"
 DataFrames = "1.6"
 DataPipes = "0.3"
 Decimals = "0.4"
@@ -36,15 +36,16 @@ IntervalSets = "0.7"
 LibPQ = "1.17"
 Missings = "1"
 PeriodicalDates = "2"
-Roots = "2.2"
+Roots = "2.2, 3"
 Tables = "1.10"
-WeakRefStrings = "1.4"
+WeakRefStrings = "1.4, 2"
 ZipFile = "0.10"
 julia = "1.10"
 
 [extras]
+Random = "9a3f8284-a2c9-5f02-9a11-845980a1fd5c"
 Statistics = "10745b16-79ce-11e8-11f9-7d13ad32a3b2"
 Test = "8dfed614-e22c-5e08-85e1-65c5234f0b40"
 
 [targets]
-test = ["Statistics", "Test"]
+test = ["Random", "Statistics", "Test"]
