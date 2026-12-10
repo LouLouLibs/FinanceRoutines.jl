@@ -200,7 +200,7 @@ function import_gsw_parameters(;
         df_gsw = CSV.read(temp_file, DataFrame, 
                          skipto=11, 
                          header=10,
-                         silencewarnings=true)
+                         on_error=:collect)
         
         # Clean up temporary file
         rm(temp_file, force=true)
@@ -219,7 +219,7 @@ function import_gsw_parameters(;
     catch e
         if e isa Downloads.RequestError
             throw(ArgumentError("Failed to download GSW data from Federal Reserve. Check internet connection."))
-        elseif e isa CSV.Error  
+        elseif e isa CSV.ParseError
             throw(ArgumentError("Failed to parse GSW data. The file format may have changed."))
         else
             rethrow(e)

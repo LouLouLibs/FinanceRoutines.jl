@@ -104,9 +104,8 @@ function _import_ff_factors(frequency::Symbol, url_mth_yr, url_daily, col_types;
     elseif frequency == :daily
 
         z, csv_file = _download_ff_zip(url_daily)
-        df = copy(CSV.File(csv_file, header=4, footerskip=1) |> DataFrame)
+        df = copy(_parse_ff_daily(csv_file, col_names=col_names_daily))
         close(z)
-        rename!(df, col_names_daily)
         date_col = col_names_daily[1]
         val_col = col_names_daily[2]
         subset!(df, date_col => ByRow(!ismissing), val_col => ByRow(!ismissing))
@@ -155,6 +154,23 @@ function _parse_ff_annual(zip_file; types=nothing,
 
     lines_buffer = IOBuffer(join(lines, "\n"))
     return CSV.File(lines_buffer, header=false, delim=",", ntasks=1, types=types) |> DataFrame |>
+           df -> rename!(df, col_names)
+end
+# --------------------------------------------------------------------------------------------------
+
+
+# --------------------------------------------------------------------------------------------------
+# Daily files are a free-text preamble (its length and blank lines change between releases), one
+# header row, rows that start with a yyyymmdd date, and a copyright footer. Keeping only the dated
+# rows does not depend on the preamble or footer layout.
+function _parse_ff_daily(zip_file; col_names)
+
+    file_lines = split(String(read(zip_file)), '\n')
+    data_lines = [replace(line, r"[\r]" => "") for line in file_lines if occursin(r"^\s*\d{8}\s*,", line)]
+    isempty(data_lines) && error("No daily data rows found in file")
+
+    buffer = IOBuffer(join(data_lines, "\n"))
+    return CSV.File(buffer, header=false, delim=",") |> DataFrame |>
            df -> rename!(df, col_names)
 end
 # --------------------------------------------------------------------------------------------------
