@@ -15,6 +15,7 @@ jobs:
     env:
       WRDS_USERNAME: ${{ secrets.WRDS_USERNAME }}
       WRDS_PWD: ${{ secrets.WRDS_PWD }}
+      FINANCEROUTINES_TEST_WRDS: "true"   # fail (don't skip) if the WRDS secrets are missing
     strategy:
       fail-fast: false
       matrix:

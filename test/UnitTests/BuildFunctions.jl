@@ -1,0 +1,96 @@
+# --------------------------------------------------------------------------------------------------
+# build_MSF! / build_Funda! on synthetic data (no WRDS)
+#
+# Reach package-only types (Decimal, MonthlyDate) through FinanceRoutines, since they are package
+# deps and not test-target deps.
+# --------------------------------------------------------------------------------------------------
+
+import Dates: Date
+
+const _BDec = FinanceRoutines.Decimal
+const _MD   = FinanceRoutines.MonthlyDate
+
+@testset verbose=true "build_MSF! / build_Funda! (no WRDS)" begin
+
+    # two firms; permno 2 skips 2020-03, permno 1 has a zero price in 2020-04
+    function synthetic_msf()
+        dates = [Date(2020, 1, 31), Date(2020, 2, 29), Date(2020, 3, 31), Date(2020, 4, 30)]
+        DataFrame(
+            permno = [1, 1, 1, 1, 2, 2, 2],
+            date   = vcat(dates, dates[[1, 2, 4]]),
+            datem  = _MD.(vcat(dates, dates[[1, 2, 4]])),
+            shrout = [100.0, 100.0, 110.0, 110.0, 50.0, 50.0, 50.0],
+            prc    = [10.0, -11.0, 12.0, 0.0, 20.0, 21.0, 22.0],   # negative = bid/ask midpoint
+            ret    = [0.01, 0.10, 0.09, 0.0, 0.02, 0.05, 0.04],
+            retx   = [0.01, 0.10, 0.09, 0.0, 0.02, 0.05, 0.04],
+            dlstcd = Union{Missing, Int}[missing, missing, missing, missing, missing, missing, 100],
+            dlret  = Union{Missing, Float64}[missing, missing, missing, missing, missing, missing, missing],
+            naics  = fill("334", 7),
+            hsiccd = fill(3571, 7))
+    end
+
+    @testset "build_MSF! with no missing prices (no crash)" begin
+        # issue #37: no missing prc used to make `.= missing` throw on a Float64 mktcap column
+        df = build_MSF!(synthetic_msf())
+        sort!(df, [:permno, :datem])
+        @test isequal(df.mktcap, [1000.0, 1100.0, 1320.0, missing, 1000.0, 1050.0, 1100.0])
+        # lag follows calendar months: permno 2 has no 2020-03 row, so 2020-04 has no lag
+        @test isequal(df.l1m_mktcap, [missing, 1000.0, 1100.0, 1320.0, missing, 1000.0, missing])
+        # no delisting (or dlstcd 100 with no dlret) keeps ret
+        @test df.ret_adj == df.ret
+    end
+
+    @testset "build_MSF! trim_cols keeps ret_adj and datem" begin
+        df = build_MSF!(synthetic_msf(); trim_cols=true)
+        @test "ret_adj" in names(df)
+        @test "datem" in names(df)
+        @test issubset(["permno", "date", "ret", "mktcap", "l1m_mktcap"], names(df))
+        @test !("shrout" in names(df))
+    end
+
+    @testset "build_MSF! clean_cols converts Decimal to Float64" begin
+        df = synthetic_msf()
+        df.shrout = _BDec.(df.shrout)
+        df.prc = _BDec.(df.prc)
+        build_MSF!(df; clean_cols=true)
+        @test eltype(df.shrout) == Float64
+        @test eltype(df.mktcap) == Union{Missing, Float64}
+    end
+
+    @testset "build_MSF! errors on missing required columns" begin
+        @test_throws ArgumentError build_MSF!(select(synthetic_msf(), Not(:dlret)))
+    end
+
+    # --------------------------------------------------------------------------------------------
+    function synthetic_funda()
+        DataFrame(
+            gvkey    = [1, 1, 1, 2],
+            datadate = [Date(2019, 12, 31), Date(2020, 6, 30), Date(2020, 12, 31), Date(2020, 12, 31)],
+            seq      = [100.0, 110.0, 120.0, 10.0],
+            ceq      = [90.0, 100.0, 110.0, 8.0],
+            pstk     = [5.0, 5.0, 5.0, 0.0],
+            at       = [300.0, 310.0, 320.0, 50.0],
+            lt       = [200.0, 200.0, 200.0, 45.0],
+            txditc   = [3.0, 3.0, 3.0, 0.0],
+            txdb     = [2.0, 2.0, 2.0, 0.0],
+            itcb     = [1.0, 1.0, 1.0, 0.0],
+            pstkrv   = [4.0, 4.0, 4.0, 20.0],
+            pstkl    = [4.5, 4.5, 4.5, 20.0],
+            indfmt   = fill("INDL", 4),
+            curcd    = fill("USD", 4))
+    end
+
+    @testset "build_Funda! with no missing inputs (no crash)" begin
+        # issue #37: same `.= missing` crash on a book-equity column with no missing values
+        df = build_Funda!(synthetic_funda())
+        sort!(df, [:gvkey, :datey])
+        # one row per gvkey-year, keeping the last datadate of the year
+        @test df.gvkey == [1, 1, 2]
+        @test df.datadate == [Date(2019, 12, 31), Date(2020, 12, 31), Date(2020, 12, 31)]
+        # be = seq + txditc - pstkrv; negative book equity (gvkey 2: 10 + 0 - 20) becomes missing
+        @test isequal(df.be, [99.0, 119.0, missing])
+        @test df.datey == [2019, 2020, 2020]
+        @test !("indfmt" in names(df)) && !("curcd" in names(df))
+    end
+
+end

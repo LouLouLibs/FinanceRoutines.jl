@@ -22,14 +22,25 @@ const testsuite = [
     "EventStudy",
     "CRSPDelisting",
     "LinkFunctions",
+    "BuildFunctions",
 ]
+# suites that query WRDS (need credentials, and trigger a Duo push)
+const wrds_suites = ["WRDS"]
 # --------------------------------------------------------------------------------------------------
 
 
 # --------------------------------------------------------------------------------------------------
+# Which suites to run
+#   - Pkg.test(test_args=["Yields", "betas"]) runs only the named suites
+#   - FINANCEROUTINES_TEST_WRDS=false skips the WRDS suites, =true requires them; when unset they
+#     run only if WRDS credentials are available (env vars or the local encrypted env file)
+wrds_flag = lowercase(get(ENV, "FINANCEROUTINES_TEST_WRDS", ""))
+wrds_flag in ("", "true", "false") ||
+    error("FINANCEROUTINES_TEST_WRDS must be true or false, got \"$wrds_flag\"")
+
 # To run file locally (where environment variables are not defined by CI)
 env_file = "/Users/loulou/Documents/data/.env/.env.gpg"
-if isfile(env_file)
+if wrds_flag != "false" && isempty(get(ENV, "WRDS_USERNAME", "")) && isfile(env_file)
     io = IOBuffer(); run(pipeline(`which gpg`; stdout=io)); gpg_cmd = strip(String(take!(io)))
     io = IOBuffer();
     cmd = run(pipeline(`$gpg_cmd --decrypt $env_file`; stdout=io, stderr=devnull));
@@ -48,19 +59,27 @@ end
 
 
 # --------------------------------------------------------------------------------------------------
-@testset verbose=true "FinanceRoutines.jl" begin
-    # Write your tests here.
+has_wrds_credentials = !isempty(get(ENV, "WRDS_USERNAME", "")) && !isempty(get(ENV, "WRDS_PWD", ""))
+run_wrds = wrds_flag == "true" || (wrds_flag == "" && has_wrds_credentials)
 
-    # just for checking things on the fly
-    @testset "Debugging tests ..." begin
-        WRDS_USERNAME = get(ENV, "WRDS_USERNAME", "")
-        WRDS_PWD = get(ENV, "WRDS_PWD", "")
-        @test !isempty(WRDS_USERNAME)
-        @test !isempty(WRDS_PWD)
+selected = isempty(ARGS) ? testsuite : filter(in(ARGS), testsuite)
+isempty(ARGS) || isempty(setdiff(ARGS, testsuite)) ||
+    error("Unknown test suites: $(setdiff(ARGS, testsuite)); available: $testsuite")
+run_wrds || (selected = setdiff(selected, wrds_suites))
+@info "Running test suites: $(join(selected, ", "))" *
+    (run_wrds ? "" : " (WRDS suites skipped: set FINANCEROUTINES_TEST_WRDS=true to require them)")
+
+@testset verbose=true "FinanceRoutines.jl" begin
+
+    # WRDS suites need credentials: fail loudly when they were requested but are not set
+    if run_wrds && !isempty(intersect(selected, wrds_suites))
+        @testset "WRDS credentials" begin
+            @test !isempty(get(ENV, "WRDS_USERNAME", ""))
+            @test !isempty(get(ENV, "WRDS_PWD", ""))
+        end
     end
 
-    # Actual tests
-    for test in testsuite
+    for test in selected
         println("\033[1m\033[32m  → RUNNING\033[0m: $(test)")
         include("UnitTests/$(test).jl")
         println("\033[1m\033[32m  PASSED\033[0m")

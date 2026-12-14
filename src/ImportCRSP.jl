@@ -155,7 +155,8 @@ Clean up the CRSP Monthly Stock File (see `import_MSF`)
 
 # Keywords
 - `save::String`: Save a gzip version of the data on path `\$save/msf.csv.gz`; Default does not save the data.
-- `trim_cols::Bool`: Only keep a subset of relevant columns in the final dataset
+- `trim_cols::Bool`: Only keep a subset of relevant columns in the final dataset: `permno`,
+  `date`, `datem`, `ret`, `ret_adj`, `mktcap`, `l1m_mktcap`, `retx`, `naics`, `hsiccd`
 - `clean_cols::Bool`: Clean up the columns of the dataframe to be of type Float64; Default is `false` and leaves the Decimal type intact
 
 # Returns
@@ -174,10 +175,12 @@ function build_MSF!(
     !isempty(missing_cols) && throw(ArgumentError("Missing required columns: $(join(missing_cols, ", "))"))
 
 # Create marketcap:
-    transform!(df, [:shrout, :prc] => ByRow( (s,p) -> s * abs(p) ) => :mktcap)
+    # a zero market cap (zero price or shares) is set to missing inside the row function: assigning
+    # `missing` afterwards fails when the column has no missing values (issue #37)
+    transform!(df, [:shrout, :prc] =>
+        ByRow((s, p) -> (m = s * abs(p); isequal(m, 0) ? missing : m)) => :mktcap)
     # @rtransform!(df, :mktcap = :shrout * :cfacshr * abs(:altprc) / :cfacpr) # in 1000s
     # in some instances (spin-offs and other distributions we have cfacpr not equal to cfacshr)
-    df[ isequal.(df.mktcap, 0), :mktcap] .= missing;
 
 # Lagged marketcap
     sort!(df, [:permno, :datem])
@@ -205,7 +208,8 @@ function build_MSF!(
 
 # select variables and save
     if trim_cols
-        select!(df, :permno, :date, :ret, :mktcap, :l1m_mktcap, :retx, :naics, :hsiccd)
+        select!(df, intersect([:permno, :date, :datem, :ret, :ret_adj, :mktcap, :l1m_mktcap,
+            :retx, :naics, :hsiccd], propertynames(df)))
     end
 
     if clean_cols
