@@ -85,9 +85,12 @@ Last there are functions to get the link table and merge crsp with compustat:
 df_linktable = FinanceRoutines.import_ccm_link(wrds_conn)
 # add gvkey to the monthly stock file (keeps unlinked CRSP rows; keep_unmatched=false drops them)
 df_msf = add_gvkey_to_msf(df_linktable,
-    select(df_msf_v2, :permno, :mthcaldt=>:date, :datem, :mthret=>:ret, :mthcap))
-transform!(df_msf, :date => ByRow(year) => :datey)
-df_msf = innerjoin(df_msf, df_funda, on = [:gvkey, :datey], matchmissing=:notequal)
+    select(df_msf_v2, :permno, :mthcaldt, :datem, :mthret, :mthprevcap))
+# merge without look-ahead (Fama-French timing): accounting data for the fiscal year ending in
+# calendar year t is matched to returns from July of t+1 to June of t+2
+transform!(df_funda, :datadate => ByRow(d -> year(d) + 1) => :link_year)
+transform!(df_msf, :mthcaldt => ByRow(d -> month(d) >= 7 ? year(d) : year(d) - 1) => :link_year)
+df_ccm = innerjoin(df_msf, df_funda, on = [:gvkey, :link_year], matchmissing=:notequal)
 
 # or go the other way: add permno to the Compustat file (all funda columns are kept)
 df_funda_permno = add_permno_to_funda(df_linktable, df_funda)
@@ -136,9 +139,10 @@ See the [doc](https://louloulibs.github.io/FinanceRoutines.jl/) and tests for mo
 # Equal-weighted portfolio returns by date
 df_ew = calculate_portfolio_returns(df_msf, :ret, :datem; weighting=:equal)
 
-# Value-weighted by market cap, grouped by size quintile
+# Value-weighted by last month's market cap (weights must be known at the start of the month:
+# :l1m_mktcap from build_MSF!, or :mthprevcap from import_MSF_v2), grouped by size quintile
 df_vw = calculate_portfolio_returns(df_msf, :ret, :datem;
-    weighting=:value, weight_col=:mktcap, groups=:size_quintile)
+    weighting=:value, weight_col=:l1m_mktcap, groups=:size_quintile)
 ```
 
 ### Data diagnostics

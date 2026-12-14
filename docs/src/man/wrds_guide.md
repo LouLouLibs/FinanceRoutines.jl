@@ -91,8 +91,10 @@ build_Funda!(df_funda);
 ```julia
 df_linktable = FinanceRoutines.import_ccm_link(wrds_conn)
 df_msf = add_gvkey_to_msf(df_linktable, df_msf) # add gvkey to the monthly stock file
-transform!(df_msf, :date => ByRow(year) => :datey)
-# merge for a crsp/compustat merged file
-df_ccm = innerjoin(df_msf, df_funda, on = [:gvkey, :datey], matchmissing=:notequal)
+# merge without look-ahead (Fama-French timing): accounting data for the fiscal year ending in
+# calendar year t is matched to returns from July of t+1 to June of t+2
+transform!(df_funda, :datadate => ByRow(d -> year(d) + 1) => :link_year)
+transform!(df_msf, :date => ByRow(d -> month(d) >= 7 ? year(d) : year(d) - 1) => :link_year)
+df_ccm = innerjoin(df_msf, df_funda, on = [:gvkey, :link_year], matchmissing=:notequal)
 ```
 

@@ -532,7 +532,7 @@ function import_MSF_v2(wrds_conn::Connection;
         [:delret, :delactiontype, :delreasontype, :delstatustype, :delretmisstype],
         Symbol.(names(df_msf_v2)))
     # `datem` already exists when the delisting join ran; build it here otherwise so that the
-    # column survives the select! below (downstream `add_gvkey_to_msf` relies on it)
+    # monthly-date column is always part of the output
     "datem" in names(df_msf_v2) ||
         transform!(df_msf_v2, :mthcaldt => ByRow(MonthlyDate) => :datem)
     var_select = vcat(
