@@ -1,6 +1,6 @@
 @testset "Event Study" begin
 
-    import Dates: Date, Day
+    import Dates: Dates, Date, Day   # `Dates` itself is needed for Dates.dayofweek below
     import Statistics: mean
     import Random: seed!
 

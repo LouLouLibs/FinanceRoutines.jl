@@ -35,6 +35,7 @@ include("betas.jl")
 include("ImportFamaFrench.jl")
 include("GSW.jl")
 include("BondPricing.jl")
+include("CRSPDelisting.jl")
 include("ImportCRSP.jl")
 include("ImportComp.jl")
 include("Merge_CRSP_Comp.jl")
@@ -61,6 +62,7 @@ export import_FF3, import_FF5, import_FF_momentum
 export import_MSF, import_MSF_v2    # import Monthly Stock File
 export import_DSF, import_DSF_v2    # import Daily Stock File
 export build_MSF, build_MSF!        # clean Monthly Stock File
+export build_MSF_v2, build_MSF_v2!  # clean Monthly Stock File (CIZ), adds delisting adjustment
 # -- Funda
 export import_Funda
 export build_Funda!, build_Funda
