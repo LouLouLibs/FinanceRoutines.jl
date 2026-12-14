@@ -5,7 +5,7 @@ module FinanceRoutines
 import BazerData: tlag
 import CSV
 import DataFrames: AbstractDataFrame, AsTable, DataFrame, DataFrameRow, ByRow, combine, groupby, ncol, nrow,
-  passmissing, Not, rename!, select, select!, subset, subset!, transform!, leftjoin, unique, disallowmissing!
+  passmissing, Not, rename!, select, select!, subset, subset!, transform!, leftjoin, leftjoin!, unique, disallowmissing!
 import DataPipes: @p
 import Dates: Dates, Date, Day, Month, year
 import Decimals: Decimal

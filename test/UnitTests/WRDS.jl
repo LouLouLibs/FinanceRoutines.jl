@@ -22,6 +22,25 @@
         @test minimum(skipmissing(df_msf.date)) >= Date("2000-01-01")
         @test maximum(skipmissing(df_msf.date)) <= Date("2002-01-01")
         @test nrow(df_msf) > 100_000
+
+        # issue #40: NYSE/AMEX/NASDAQ only (no halted, suspended or off-exchange months)
+        @test all(in((1, 2, 3)), df_msf.exchcd)
+        # msenames and msedelist joins do not duplicate rows; the output is sorted
+        @test nrow(unique(df_msf, [:permno, :date])) == nrow(df_msf)
+        @test issorted(df_msf, [:permno, :date])
+        # issue #52: NUMERIC arrives as Float64, identifiers as Int
+        @test eltype(df_msf.ret) <: Union{Missing, Float64}
+        @test eltype(df_msf.permno) <: Union{Missing, Int}
+        # issue #38: delisting returns compound with the trading return
+        d = subset(df_msf, :dlret => ByRow(!ismissing), :ret => ByRow(!ismissing))
+        @test nrow(d) > 0
+        @test all(isapprox.(d.ret_adj, (1 .+ d.ret) .* (1 .+ d.dlret) .- 1))
+
+        # issue #39: extra variables in any case, from msf or msenames
+        df_vars = import_MSF(wrds_conn; date_range = date_range_test, variables = ["CFACPR", "shrcd"])
+        @test all(c -> c in names(df_vars), ["cfacpr", "shrcd"])
+        @test all(in((10, 11)), df_vars.shrcd)
+        @test nrow(df_vars) == nrow(df_msf)
     end
 
 
@@ -65,6 +84,23 @@
         @test !("delret" in names(df_nodelist))
         @test "mthdelflg" in names(df_nodelist)
         @test "datem" in names(df_nodelist)
+
+        @test nrow(unique(df_msf_v2, [:permno, :mthcaldt])) == nrow(df_msf_v2)
+        @test eltype(df_msf_v2.mthret) <: Union{Missing, Float64}     # issue #52
+
+        # issue #39: extra variables in any case, from msf_v2 or stksecurityinfohist
+        df_vars = import_MSF_v2(wrds_conn; date_range = date_range_test,
+            variables = ["MTHVOL", "hdrcusip", "IssuerNm"], delisting = false)
+        @test all(c -> c in names(df_vars), ["mthvol", "hdrcusip", "issuernm"])
+        @test nrow(df_vars) == nrow(df_msf_v2)
+
+        # issue #50: the universe filter can be turned off
+        df_all = import_MSF_v2(wrds_conn; date_range = date_range_test_recent,
+            delisting = false, common_stock_only = false)
+        df_common = import_MSF_v2(wrds_conn; date_range = date_range_test_recent, delisting = false)
+        @test nrow(df_all) > nrow(df_common)
+        @test issubset(Set(zip(df_common.permno, df_common.mthcaldt)),
+                       Set(zip(df_all.permno, df_all.mthcaldt)))
 
         # -- delisting adjustment
         build_MSF_v2!(df_msf_v2)
@@ -117,6 +153,22 @@
         @test nrow(df_nodelist) == nrow(df_dsf_v2)
         @test "dlydelflg" in names(df_nodelist)
         @test !("delret" in names(df_nodelist))
+
+        # sorted, one row per permno-day, NUMERIC as Float64 (issues #52, #54)
+        @test issorted(df_dsf_v2, [:permno, :dlycaldt])
+        @test nrow(unique(df_dsf_v2, [:permno, :dlycaldt])) == nrow(df_dsf_v2)
+        @test eltype(df_dsf_v2.dlyret) <: Union{Missing, Float64}
+
+        # issue #54: a download split into many permno chunks gives the same table
+        df_chunked = import_DSF_v2(wrds_conn; date_range = date_range_test_daily, rows_per_chunk = 5_000)
+        @test isequal(df_chunked, df_dsf_v2)
+
+        # issue #50: common stocks only by default, same universe as import_MSF_v2
+        df_all = import_DSF_v2(wrds_conn; date_range = date_range_test_daily,
+            delisting = false, common_stock_only = false)
+        @test nrow(df_all) > nrow(df_nodelist)
+        @test issubset(Set(zip(df_nodelist.permno, df_nodelist.dlycaldt)),
+                       Set(zip(df_all.permno, df_all.dlycaldt)))
     end
 
 
@@ -136,6 +188,14 @@
 
         # check that the variables are downloaded and in the dataframe
         @test all(map(s -> s in names(df_funda), lowercase.(["PPENT", "NAICSH"])))
+
+        # issue #55: the currency filter runs in SQL (USD or missing kept)
+        df_raw = import_Funda(wrds_conn; date_range = date_range_test)
+        @test all(x -> ismissing(x) || x == "USD", df_raw.curcd)
+        @test eltype(df_raw.at) <: Union{Missing, Float64}      # issue #52
+        df_nofilter = import_Funda(wrds_conn; date_range = date_range_test, filter_variables = nothing)
+        @test nrow(df_nofilter) > nrow(df_raw)
+        @test !("curcd" in names(df_nofilter))
 
     end
 

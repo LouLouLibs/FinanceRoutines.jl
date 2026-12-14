@@ -83,7 +83,8 @@ function _adjust_delisting_return(mthret, mthdelflg, delret, delactiontype, delr
     # the valuation date is more than ten trading days from the delisting date. Compound it back.
     if mthdelflg == "G"
         ismissing(delret) && return (mthret, :unavailable)
-        return ((1 + mthret) * (1 + delret) - 1, :delret)
+        # no trading return this month (issue #51): the delisting return is the month's return
+        return ((1 + coalesce(mthret, 0)) * (1 + delret) - 1, :delret)
     end
 
     # Missing: no delisting return exists. Apply the Shumway (1997) convention to
@@ -91,7 +92,7 @@ function _adjust_delisting_return(mthret, mthdelflg, delret, delactiontype, delr
     # itself, the same object as DelRet, so it compounds for the same reason DelRet does.
     if mthdelflg == "M" && !isnothing(missing_delisting_return) &&
         _is_performance_delisting(delactiontype, delreasontype)
-        return ((1 + mthret) * (1 + missing_delisting_return) - 1, :imputed)
+        return ((1 + coalesce(mthret, 0)) * (1 + missing_delisting_return) - 1, :imputed)
     end
 
     # Everything else keeps CRSP's trading return. Notably we do NOT apply the legacy SIZ -1.0
@@ -100,4 +101,27 @@ function _adjust_delisting_return(mthret, mthdelflg, delret, delactiontype, delr
     # trading return that -1.0 would discard.
     return (mthret, :unavailable)
 end
+# --------------------------------------------------------------------------------------------------
+
+
+# --------------------------------------------------------------------------------------------------
+"""
+    _adjust_siz_delisting_return(ret, dlstcd, dlret; missing_delisting_return = -0.30)
+
+Delisting-adjusted return for one legacy (SIZ) security-month; see [`build_MSF!`](@ref).
+"""
+function _adjust_siz_delisting_return(ret, dlstcd, dlret;
+    missing_delisting_return::Union{Real,Nothing} = -0.30)
+
+    ismissing(dlstcd) && return ret
+    !ismissing(dlret) && return (1 + coalesce(ret, 0)) * (1 + dlret) - 1
+    if !isnothing(missing_delisting_return) && _is_siz_performance_delisting(dlstcd)
+        return (1 + coalesce(ret, 0)) * (1 + missing_delisting_return) - 1
+    end
+    return ret
+end
+
+# Shumway (1997) performance-related delisting codes
+_is_siz_performance_delisting(dlstcd) =
+    dlstcd in (500, 520, 580, 584) || 551 <= dlstcd <= 574
 # --------------------------------------------------------------------------------------------------

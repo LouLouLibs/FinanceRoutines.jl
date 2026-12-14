@@ -87,12 +87,8 @@ function import_ccm_link(wrds_conn::Connection)
         SELECT *
             FROM crsp.ccmxpf_lnkhist
     """
-    res_q_linktable = execute(wrds_conn, postgre_query_linktable)
-
-    df_linktable = DataFrame(columntable(res_q_linktable))
-    transform!(df_linktable, names(df_linktable, check_integer.(eachcol(df_linktable))) .=>
-        (x->convert.(Union{Missing, Int}, x));
-        renamecols = false);
+    df_linktable = _wrds_dataframe(wrds_conn, postgre_query_linktable)
+    _convert_integer_columns!(df_linktable)
     transform!(df_linktable, :gvkey => ByRow(x->parse(Int, x)) => :gvkey);
     transform!(df_linktable, [:linkprim, :liid, :linktype] .=> ByRow(String3), renamecols=false)
 
