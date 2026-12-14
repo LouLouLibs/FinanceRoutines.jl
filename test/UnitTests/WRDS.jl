@@ -39,6 +39,7 @@
         # issue #39: extra variables in any case, from msf or msenames
         df_vars = import_MSF(wrds_conn; date_range = date_range_test, variables = ["CFACPR", "shrcd"])
         @test all(c -> c in names(df_vars), ["cfacpr", "shrcd"])
+        @test eltype(df_vars.naics) == Union{Missing, String}
         @test all(in((10, 11)), df_vars.shrcd)
         @test nrow(df_vars) == nrow(df_msf)
     end
@@ -137,7 +138,7 @@
         println("\033[1m\033[32m    → running\033[0m: CRSP DSF V2")
         df_dsf_v2 = import_DSF_v2(wrds_conn; date_range = date_range_test_daily)
 
-        @test nrow(df_dsf_v2) > 20_000
+        @test nrow(df_dsf_v2) > 15_000     # common stocks only (16,785 rows in Dec 2026)
         @test size(unique(day.(df_dsf_v2.dlycaldt)), 1) > 1
         @test all(map(s -> s in names(df_dsf_v2),
             lowercase.(["PERMNO", "DLYCALDT", "DLYRET", "DLYPRC", "DLYVOL", "DLYCAP"])))

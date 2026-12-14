@@ -133,6 +133,9 @@ function build_Funda!(df::DataFrame;
             be = coalesce(r.seq, r.ceq + r.pstk, r.at - r.lt) +
                  coalesce(r.txditc, r.txdb + r.itcb, 0) -
                  coalesce(r.pstkrv, r.pstkl, r.pstk, 0)
+            # Compustat reports 3 decimals: rounding drops Float64 noise (a sum that is exactly
+            # zero can come out as ±1e-11 and flip the sign test below); `+ 0.0` turns -0.0 into 0.0
+            be isa Float64 && (be = round(be; digits=6) + 0.0)
             # negative book equity is set to missing here: assigning `missing` afterwards fails
             # when the column has no missing values (issue #37)
             isless(be, 0) ? missing : be

@@ -84,7 +84,6 @@ function import_MSF(wrds_conn::Connection;
     """
     df_msf = _wrds_dataframe(wrds_conn, postgre_query_msf, (date_range[1], date_range[2]))
     _convert_integer_columns!(df_msf)
-    "naics" in names(df_msf) && (df_msf.naics = passmissing(String7).(df_msf.naics))
     transform!(df_msf, :date => ByRow(MonthlyDate) => :datem)
 
     var_select = unique(vcat(

@@ -52,7 +52,7 @@ The new version of `FinanceRoutines.jl` supports pulling from the new `CIZ` file
 df_msf_v2 = import_MSF_v2(wrds_conn) # CHECK YOUR TWO STEP AUTHENTICATOR
 # 3871129×18 DataFrame
 #  Row │ permno  mthcaldt    datem      mthret     mthretx    shrout  mthprc    mthcap    mthprevcap  mthdelflg  mthretflg  siccd   naics    delret    delactiontype  delreasontype  delstatustype  delretmisstype
-#      │ Int64   Date        MonthlyD…  Decimal?   Decimal?   Int64?  Decimal?  Decimal?  Decimal?    String?    String?    Int64?  String?  Decimal?  String?        String?        String?        String?
+#      │ Int64   Date        MonthlyD…  Float64?   Float64?   Int64?  Float64?  Float64?  Float64?    String?    String?    Int64?  String?  Float64?  String?        String?        String?        String?
 # ─────┼───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 #    1 │  10000  1986-01-31  1986-01     0.707317   0.707317    3680    4.375      16100        9430  N          NS           3990  missing   missing  missing        missing        missing        missing
 #    2 │  10000  1986-02-28  1986-02    -0.257143  -0.257143    3680    3.25       11960       16100  N          CR           3990  missing   missing  missing        missing        missing        missing
