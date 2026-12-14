@@ -148,10 +148,11 @@ df_vw = calculate_portfolio_returns(df_msf, :ret, :datem;
 ### Data diagnostics
 
 ```julia
-report = diagnose(df_msf)
+report = diagnose(df_msf)    # detects legacy (date, ret, prc) or CIZ (mthcaldt, mthret, mthprc) names
 report[:missing_rates]      # fraction missing per column
 report[:duplicate_keys]     # duplicate (permno, date) pairs
-report[:suspicious_values]  # extreme returns, negative prices
+report[:suspicious_values]  # returns below -100% / above +100%, negative prices
+report[:columns_checked]    # which columns were used
 ```
 
 ### Event studies (experimental)
