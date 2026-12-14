@@ -161,11 +161,17 @@ report[:suspicious_values]  # extreme returns, negative prices
 ```julia
 events = DataFrame(permno=[10001, 10002], event_date=[Date("2010-06-15"), Date("2011-03-20")])
 
-# Market-adjusted CARs and BHARs (default)
-results = event_study(events, df_msf)
+# daily returns plus the total market return (FF factors are excess returns, in percent)
+ff = import_FF3(frequency=:daily)
+transform!(ff, [:mktrf, :rf] => ((m, rf) -> (m .+ rf) ./ 100) => :mkt)
+df = leftjoin(select(df_dsf_v2, :permno, :dlycaldt => :date, :dlyret => :ret),
+              select(ff, :date, :mkt), on=:date)
+
+# Market-adjusted CARs and BHARs (default; windows are in trading days)
+results = event_study(events, df)
 
 # Market model with custom windows
-results = event_study(events, df_msf;
+results = event_study(events, df;
     event_window=(-5, 5), estimation_window=(-252, -21),
     model=:market_model)
 ```
