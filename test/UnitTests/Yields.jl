@@ -405,11 +405,11 @@
         svensson_forward(t) = 5.0 - 2.0 * exp(-t / 2.5) + 1.5 * (t / 2.5) * exp(-t / 2.5) +
                               0.8 * (t / 0.5) * exp(-t / 0.5)
         for t in (1.0, 2.0, 5.0, 10.0)
-            # gsw_forward_rate returns a decimal rate
-            @test 100 * gsw_forward_rate(t - 1e-4, t + 1e-4, params) ≈ svensson_forward(t) atol=1e-6
+            # gsw_forward_rate returns percent, like gsw_yield (issue #47)
+            @test gsw_forward_rate(t - 1e-4, t + 1e-4, params) ≈ svensson_forward(t) atol=1e-6
         end
         # discrete forward between two maturities: (y₂t₂ - y₁t₁)/(t₂ - t₁)
-        @test 100 * gsw_forward_rate(9.0, 10.0, params) ≈
+        @test gsw_forward_rate(9.0, 10.0, params) ≈
             (10 * gsw_yield(10.0, params) - 9 * gsw_yield(9.0, params)) atol=1e-10
     end
 
@@ -420,7 +420,27 @@
         p = GSWParameters.(eachrow(df_fed))
         # Fed publishes 4 decimals (in percent)
         @test maximum(abs.(gsw_yield.(10.0, p) .- df_fed.SVENY10)) < 1e-3
-        @test maximum(abs.(100 .* gsw_forward_rate.(10.0 - 1e-4, 10.0 + 1e-4, p) .- df_fed.SVENF10)) < 1e-3
+        @test maximum(abs.(gsw_forward_rate.(10.0 - 1e-4, 10.0 + 1e-4, p) .- df_fed.SVENF10)) < 1e-3
+    end
+
+    # Excess returns subtract a risk-free return known at the start of the period: the
+    # risk_free_maturity yield at the lag date, accrued over the holding period (issue #47)
+    @testset "Excess returns: risk-free leg known at the start" begin
+        p_lag = GSWParameters(5.0, 0.0, 0.0, 0.0, 2.0, 5.0)    # flat 5% curve
+        p_now = GSWParameters(6.0, 0.0, 0.0, 0.0, 2.0, 5.0)    # flat 6% curve
+        h, m = 1 / 12, 10.0
+        r_bond = gsw_return(m, p_now, p_lag; holding_period=h)
+        @test r_bond ≈ -0.06 * (m - h) + 0.05 * m
+        @test gsw_excess_return(m, p_now, p_lag; holding_period=h) ≈ r_bond - 0.05 * h
+        r_arith = gsw_return(m, p_now, p_lag; holding_period=h, return_type=:arithmetic)
+        @test gsw_excess_return(m, p_now, p_lag; holding_period=h, return_type=:arithmetic) ≈
+            r_arith - (exp(0.05 * h) - 1)
+        # an unchanged flat curve earns exactly the risk-free rate
+        @test gsw_excess_return(m, p_lag, p_lag; holding_period=h) ≈ 0.0 atol=1e-14
+        # risk_free_maturity picks the point on the lag-date curve
+        p_slope = GSWParameters(5.0, -2.0, 0.0, 0.0, 2.0, 5.0)
+        @test gsw_excess_return(m, p_slope, p_slope; holding_period=h, risk_free_maturity=1.0) ≈
+            gsw_return(m, p_slope, p_slope; holding_period=h) - gsw_yield(1.0, p_slope) / 100 * h
     end
 
     # Synthetic business-day panel: lags must follow trading days, not calendar days

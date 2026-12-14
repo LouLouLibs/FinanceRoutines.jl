@@ -110,7 +110,7 @@ excess_ret = gsw_excess_return(10.0, params_today, params_yesterday)
 ### Forward Rates
 
 ```julia
-# 1-year forward rate starting in 2 years
+# 1-year forward rate starting in 2 years (percent, like gsw_yield)
 fwd_rate = gsw_forward_rate(2.0, 3.0, params)
 ```
 
