@@ -64,18 +64,35 @@ function calculate_portfolio_returns(df::AbstractDataFrame, ret_col::Symbol, dat
     # A group with no usable observation (all returns missing, or zero total weight) gets
     # `missing`, never NaN. Value weights must be positive; missing or non-positive weights drop out.
     if weighting == :equal
-        return combine(grouped, ret_col => (r -> begin
-                rv = collect(skipmissing(r))
-                isempty(rv) ? missing : mean(rv)
-            end) => :port_ret)
+        return combine(grouped, ret_col => _equal_weighted_mean => :port_ret)
     else
-        return combine(grouped,
-            [ret_col, weight_col] => ((r, w) -> begin
-                valid = [!ismissing(ri) && !ismissing(wi) && wi > 0 for (ri, wi) in zip(r, w)]
-                any(valid) || return missing
-                rv, wv = r[valid], w[valid]
-                sum(rv .* wv) / sum(wv)
-            end) => :port_ret)
+        return combine(grouped, [ret_col, weight_col] => _value_weighted_mean => :port_ret)
     end
+end
+# --------------------------------------------------------------------------------------------------
+
+
+# single pass, no temporary arrays (called once per portfolio-date group)
+function _equal_weighted_mean(r)
+    total = 0.0
+    n = 0
+    for ri in r
+        ismissing(ri) && continue
+        total += ri
+        n += 1
+    end
+    return n > 0 ? total / n : missing
+end
+
+function _value_weighted_mean(r, w)
+    weighted_total = 0.0
+    weight_total = 0.0
+    @inbounds for i in eachindex(r, w)
+        ri, wi = r[i], w[i]
+        (ismissing(ri) || ismissing(wi) || !(wi > 0)) && continue
+        weighted_total += ri * wi
+        weight_total += wi
+    end
+    return weight_total > 0 ? weighted_total / weight_total : missing
 end
 # --------------------------------------------------------------------------------------------------
