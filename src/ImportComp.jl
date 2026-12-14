@@ -15,7 +15,7 @@
 """
     import_Funda(wrds_conn; date_range, variables, filter_variables)
     import_Funda(;
-        date_range::Tuple{Date, Date} = (Date("1900-01-01"), Dates.today()),
+        date_range::Tuple{Date, Date} = (Date("1950-01-01"), Dates.today()),
         variables = nothing, filter_variables = Dict(:CURCD => "USD"), user="", password="")
 
 Import the funda file from CapitalIQ Compustat on WRDS Postgres server
@@ -35,12 +35,12 @@ Import the funda file from CapitalIQ Compustat on WRDS Postgres server
 - `df_funda::DataFrame`: DataFrame with compustat funda file
 """
 function import_Funda(wrds_conn::Connection;
-    date_range::Tuple{Date,Date}=(Date("1900-01-01"), Dates.today()),
+    date_range::Tuple{Date,Date}=(COMPUSTAT_START, Dates.today()),
     variables::Union{Nothing,Vector{String}}=nothing,
     filter_variables::Union{Nothing,AbstractDict}=Dict(:CURCD => "USD")  # if you want something fanciers ... export variable and do it later
 )
 
-    date_range = _validate_date_range(date_range; earliest=Date("1950-01-01"))
+    date_range = _validate_date_range(date_range; earliest=COMPUSTAT_START)
 
     var_funda = ["GVKEY", "DATADATE", "SICH", "FYR", "FYEAR",
         "AT", "LT", "SALE", "EBITDA", "CAPX", "NI", "DV", "CEQ", "CEQL", "SEQ",
@@ -81,7 +81,7 @@ function import_Funda(wrds_conn::Connection;
 end
 
 function import_Funda(;
-    date_range::Tuple{Date,Date}=(Date("1900-01-01"), Dates.today()),
+    date_range::Tuple{Date,Date}=(COMPUSTAT_START, Dates.today()),
     variables::Union{Nothing,Vector{String}}=nothing,
     filter_variables::Union{Nothing,AbstractDict}=Dict(:CURCD => "USD"),
     user::String="", password::String="")

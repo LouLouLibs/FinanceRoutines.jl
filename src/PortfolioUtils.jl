@@ -23,7 +23,8 @@ Calculate portfolio returns from individual stock returns.
 - `groups::Union{Nothing,Symbol,Vector{Symbol}}=nothing`: Optional grouping columns (e.g., size quintile)
 
 # Returns
-- `DataFrame`: Portfolio returns by date (and group if specified), with column `:port_ret`
+- `DataFrame`: Portfolio returns by date (and group if specified), with column `:port_ret`.
+  `missing` when a group has no non-missing return (or, value-weighted, no positive weight).
 
 # Examples
 ```julia
@@ -58,12 +59,17 @@ function calculate_portfolio_returns(df::AbstractDataFrame, ret_col::Symbol, dat
 
     grouped = groupby(df, group_cols)
 
+    # A group with no usable observation (all returns missing, or zero total weight) gets
+    # `missing`, never NaN. Value weights must be positive; missing or non-positive weights drop out.
     if weighting == :equal
-        return combine(grouped, ret_col => (r -> mean(skipmissing(r))) => :port_ret)
+        return combine(grouped, ret_col => (r -> begin
+                rv = collect(skipmissing(r))
+                isempty(rv) ? missing : mean(rv)
+            end) => :port_ret)
     else
         return combine(grouped,
             [ret_col, weight_col] => ((r, w) -> begin
-                valid = .!ismissing.(r) .& .!ismissing.(w)
+                valid = [!ismissing(ri) && !ismissing(wi) && wi > 0 for (ri, wi) in zip(r, w)]
                 any(valid) || return missing
                 rv, wv = r[valid], w[valid]
                 sum(rv .* wv) / sum(wv)

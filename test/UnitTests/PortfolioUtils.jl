@@ -40,4 +40,25 @@
     @test nrow(df_ew2) == 12
     @test !ismissing(df_ew2.port_ret[1])  # should compute from non-missing stocks
 
+    # issue #51: no usable observation gives `missing` (never NaN), whatever the weighting
+    df_edge = DataFrame(
+        datem = [1, 1, 2, 2, 3, 3],
+        ret   = [missing, missing, 0.10, 0.20, 0.05, 0.15],
+        w     = [1.0, 2.0, 0.0, 0.0, 1.0, missing])
+    ew = calculate_portfolio_returns(df_edge, :ret, :datem; weighting=:equal)
+    vw = calculate_portfolio_returns(df_edge, :ret, :datem; weighting=:value, weight_col=:w)
+    @test ismissing(ew.port_ret[1])                 # all returns missing
+    @test ew.port_ret[2] ≈ 0.15
+    @test ismissing(vw.port_ret[1])                 # all returns missing
+    @test ismissing(vw.port_ret[2])                 # zero total weight
+    @test vw.port_ret[3] ≈ 0.05                     # missing weight dropped
+    @test !any(x -> x isa Float64 && isnan(x), skipmissing(vcat(ew.port_ret, vw.port_ret)))
+
+end
+
+@testset "Default date ranges don't warn (issue #51)" begin
+    import Dates: today
+    @test_logs FinanceRoutines._validate_date_range((FinanceRoutines.CRSP_START, today()))
+    @test_logs FinanceRoutines._validate_date_range((FinanceRoutines.COMPUSTAT_START, today());
+        earliest=FinanceRoutines.COMPUSTAT_START)
 end

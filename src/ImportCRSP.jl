@@ -20,7 +20,7 @@
 """
     import_MSF(wrds_conn; date_range, variables)
     import_MSF(;
-        date_range::Tuple{Date, Date} = (Date("1900-01-01"), Dates.today()),
+        date_range::Tuple{Date, Date} = (Date("1925-12-31"), Dates.today()),
         variables::String = "", user="", password="")
 
 Import the CRSP Monthly Stock File (MSF) from CRSP on WRDS PostGre server
@@ -36,7 +36,7 @@ Import the CRSP Monthly Stock File (MSF) from CRSP on WRDS PostGre server
 - `df_msf_final::DataFrame`: DataFrame with msf crsp file
 """
 function import_MSF(wrds_conn::Connection;
-    date_range::Tuple{Date, Date} = (Date("1900-01-01"), Dates.today()),
+    date_range::Tuple{Date, Date} = (CRSP_START, Dates.today()),
     variables::Vector{String} = [""]
     )
 
@@ -133,7 +133,7 @@ end
 
 # when there are no connections establisheds
 function import_MSF(;
-    date_range::Tuple{Date, Date} = (Date("1900-01-01"), Date("2030-01-01")),
+    date_range::Tuple{Date, Date} = (CRSP_START, Dates.today()),
     variables::Vector{String} = [""],
     user::AbstractString = "", password::AbstractString = "")
 
@@ -247,7 +247,7 @@ end
 
 # --
 function build_MSF(wrds_conn::Connection;
-    date_range::Tuple{Date, Date} = (Date("1900-01-01"), Dates.today()),
+    date_range::Tuple{Date, Date} = (CRSP_START, Dates.today()),
     save::AbstractString = "",
     trim_cols::Bool = false,
     clean_cols::Bool=false
@@ -261,7 +261,7 @@ end
 
 # --
 function build_MSF(;
-    date_range::Tuple{Date, Date} = (Date("1900-01-01"), Dates.today()),
+    date_range::Tuple{Date, Date} = (CRSP_START, Dates.today()),
     save::AbstractString = "",
     trim_cols::Bool = false,
     clean_cols::Bool=false
@@ -434,7 +434,7 @@ Import the CRSP Monthly Stock File (MSF) from CRSP on WRDS PostGres server from 
     page walks through the comparison with the legacy files.
 """
 function import_MSF_v2(wrds_conn::Connection;
-    date_range::Tuple{Date, Date} = (Date("1900-01-01"), Dates.today()),
+    date_range::Tuple{Date, Date} = (CRSP_START, Dates.today()),
     variables::Vector{String} = [""],
     delisting::Bool = true,
     logging_level::Symbol = :debug, # either none, debug, info etc... tbd
@@ -579,7 +579,7 @@ end
 
 # --------------------------------------------------------------------------------------------------
 function import_DSF(wrds_conn::Connection;
-    date_range::Tuple{Date, Date} = (Date("1900-01-01"), Dates.today()),
+    date_range::Tuple{Date, Date} = (CRSP_START, Dates.today()),
     logging_level::Symbol = :debug, # either none, debug, info etc... tbd
     )
 
@@ -602,7 +602,7 @@ end
 
 # when there are no connections established
 function import_DSF(;
-    date_range::Tuple{Date, Date} = (Date("1900-01-01"), Dates.today()),
+    date_range::Tuple{Date, Date} = (CRSP_START, Dates.today()),
     user::AbstractString = "", password::AbstractString = "")
 
     with_wrds_connection(user=user, password=password) do conn
@@ -632,7 +632,7 @@ Import the CRSP Daily Stock File from WRDS in the version 2.0 CIZ format.
     `dlyretmissflg` records why a return could not be computed.
 """
 function import_DSF_v2(wrds_conn::Connection;
-    date_range::Tuple{Date, Date} = (Date("1900-01-01"), Dates.today()),
+    date_range::Tuple{Date, Date} = (CRSP_START, Dates.today()),
     delisting::Bool = true,
     logging_level::Symbol = :debug, # either none, debug, info etc... tbd
     )
@@ -683,7 +683,7 @@ end
 
 # when there are no connections established
 function import_DSF_v2(;
-    date_range::Tuple{Date, Date} = (Date("1900-01-01"), Dates.today()),
+    date_range::Tuple{Date, Date} = (CRSP_START, Dates.today()),
     delisting::Bool = true,
     logging_level::Symbol = :debug,
     user::AbstractString = "", password::AbstractString = "")
