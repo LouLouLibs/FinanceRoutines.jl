@@ -207,7 +207,11 @@ ytm = bond_yield(998, 1000, 0.04, 0.25, 2)
 - The yield returned is the effective annual rate compounded at the specified frequency
 - For bonds trading at a premium (price > face_value), expect YTM < coupon_rate
 - For bonds trading at a discount (price < face_value), expect YTM > coupon_rate
-- The function assumes the next coupon payment occurs exactly one period from now
+- Coupon dates are counted back from maturity: with `years_to_maturity * frequency = 3.4`
+  periods, four coupons remain (at 0.4, 1.4, 2.4 and 3.4 periods) and the price is clean
+  (accrued interest for the elapsed 0.6 period is subtracted). This matches Excel's `YIELD`
+  whenever at least one full period remains; in the final period Excel uses simple interest,
+  while this function keeps compounding (as QuantLib does)
 - Requires the `Roots.jl` package for numerical root-finding
 
 # Throws
@@ -220,45 +224,29 @@ function bond_yield(price, face_value, coupon_rate, years_to_maturity, frequency
                    method=:brent, bracket=(0.001, 1.0))
     
     total_periods = years_to_maturity * frequency
-    whole_periods = floor(Int, total_periods)  # Complete coupon periods
-    fractional_period = total_periods - whole_periods  # Partial period
-    
+    # Coupons remaining: one at each of α, α+1, ..., total_periods periods from now, where
+    # α ∈ (0, 1] is the time to the next coupon. N = ceil(total_periods) (the tolerance keeps
+    # float noise such as 3.0000000001 from adding a phantom coupon).
+    N = max(1, ceil(Int, total_periods - 1e-9))
+    α = total_periods - (N - 1)
+
     coupon_payment = (face_value * coupon_rate) / frequency
-    
+    # Accrued interest: the part of the current coupon period that has already elapsed
+    accrued_interest = coupon_payment * (1 - α)
+
     function price_diff(y)
         if y <= 0
             return Inf
         end
-        
+
         discount_rate = y / frequency
-        calculated_price = 0.0
-        
-        if discount_rate == 0
-            # Zero yield case
-            calculated_price = coupon_payment * whole_periods + face_value
-            if fractional_period > 0
-                # Add accrued interest for partial period
-                calculated_price += coupon_payment * fractional_period
-            end
-        else
-            # Present value of whole coupon payments
-            if whole_periods > 0
-                pv_coupons = coupon_payment * (1 - (1 + discount_rate)^(-whole_periods)) / discount_rate
-                calculated_price += pv_coupons / (1 + discount_rate)^fractional_period
-            end
-            
-            # Present value of principal (always discounted by full period)
-            pv_principal = face_value / (1 + discount_rate)^total_periods
-            calculated_price += pv_principal
-            
-            # Subtract accrued interest (what buyer owes seller)
-            if fractional_period > 0
-                accrued_interest = coupon_payment * fractional_period
-                calculated_price -= accrued_interest
-            end
-        end
-        
-        return calculated_price - price
+        # PV of coupons at α, α+1, ..., α+N-1 periods: annuity of N payments shifted back (1-α)
+        pv_coupons = coupon_payment * (1 - (1 + discount_rate)^(-N)) / discount_rate *
+            (1 + discount_rate)^(1 - α)
+        pv_principal = face_value / (1 + discount_rate)^total_periods
+
+        # Clean price: dirty price less accrued interest (what the buyer owes the seller)
+        return pv_coupons + pv_principal - accrued_interest - price
     end
 
     try

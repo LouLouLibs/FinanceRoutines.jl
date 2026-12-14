@@ -303,9 +303,9 @@
         @test ytm_excel ≈ 0.065 atol=5e-4 # Excel YIELD returns 0.065 (6.5%)
 
         # Test Excel API consistency with direct bond_yield
-        years = 8.75  # approximate years between Feb 2008 to Nov 2016
+        years = 8.75  # exact 30/360 years between 2008-02-15 and 2016-11-15 (17.5 periods)
         ytm_direct = FinanceRoutines.bond_yield(95.04287, 100.0, 0.0575, years, 2)
-        @test ytm_excel ≈ ytm_direct atol=1e-2
+        @test ytm_excel ≈ ytm_direct atol=1e-4
 
         # Test quarterly frequency
         @test FinanceRoutines.bond_yield(980, 1000, 0.04, 2.0, 4) > 0.04  # discount bond
@@ -316,6 +316,22 @@
         # Two tests with fractional years
         @test FinanceRoutines.bond_yield_excel(Date("2013-10-08"), Date("2020-09-01"), 0.05, 116.76, 100.0; frequency=2) ≈ 0.0235 atol=5e-4
         @test FinanceRoutines.bond_yield_excel(Date("2014-07-31"), Date("2032-05-15"), 0.05, 114.083, 100.0; frequency=2) ≈ 0.0389 atol=5e-4
+
+        # Fractional periods in bond_yield (issue #21): N = ceil(periods) coupons remain, and
+        # accrued interest covers the elapsed part of the current period
+        # less than one period left: one coupon + principal remain (QuantLib: 0.01)
+        @test FinanceRoutines.bond_yield(100.0, 100.0, 0.01, 0.325, 2) ≈ 0.01 atol=5e-4
+        # par bonds yield their coupon rate whatever the time to maturity
+        for T in (1.25, 2.6, 7.75)
+            @test FinanceRoutines.bond_yield(100.0, 100.0, 0.05, T, 2) ≈ 0.05 atol=1e-3
+        end
+        # agrees with Excel YIELD when maturity is not a whole number of periods (≥ 1 period left)
+        for settle in (Date(2029, 3, 15), Date(2022, 9, 15))   # 1.25 and 7.75 years (30/360)
+            maturity_frac = Date(2030, 6, 15)
+            T = FinanceRoutines._day_count_days(settle, maturity_frac, 0) / 360
+            @test FinanceRoutines.bond_yield(97.0, 100.0, 0.05, T, 2) ≈
+                FinanceRoutines.bond_yield_excel(settle, maturity_frac, 0.05, 97.0, 100.0; frequency=2, basis=0) atol=1e-6
+        end
     end
 
     @testset "Missing value flag handling" begin
