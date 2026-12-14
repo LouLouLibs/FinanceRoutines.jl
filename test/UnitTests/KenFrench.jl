@@ -19,4 +19,10 @@
         @test nrow(df_FF3_daily) >= 25_900 & nrow(df_FF3_daily) <= 26_500
     
 
+
+        # offline: unknown frequency fails before downloading; a file without an annual section
+        @test_throws ErrorException FinanceRoutines._import_ff_factors(:weekly, "", "", nothing;
+            col_names_monthly = [], col_names_annual = [], col_names_daily = [])
+        @test_throws ErrorException FinanceRoutines._parse_ff_annual(IOBuffer("header\n199001,1,2,3,4\n"))
+
 end

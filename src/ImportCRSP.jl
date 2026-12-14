@@ -19,7 +19,7 @@
 # ------------------------------------------------------------------------------------------
 """
     import_MSF(wrds_conn; date_range, variables)
-    import_MSF(; date_range, variables, user="", password="")
+    import_MSF(; user="", password="", date_range, variables)
 
 Import the legacy (SIZ) CRSP Monthly Stock File from WRDS, restricted to common stocks
 (`shrcd` 10 or 11) listed on the NYSE, AMEX or NASDAQ (`exchcd` 1, 2 or 3) during the month.
@@ -27,6 +27,9 @@ Import the legacy (SIZ) CRSP Monthly Stock File from WRDS, restricted to common 
 Each `crsp.msf` row is matched to the `crsp.msenames` record valid on its date, and to the
 `crsp.msedelist` delisting record of the same month when there is one. The join and the filters
 run on the WRDS server, so excluded securities are never downloaded.
+
+The form without a connection opens one with [`with_wrds_connection`](@ref) (prompting for
+credentials when `user` is empty), passes every other keyword through, and closes it afterwards.
 
 # Arguments
 - `wrds_conn::Connection`: An existing Postgres connection to WRDS; creates one if empty
@@ -41,7 +44,7 @@ run on the WRDS server, so excluded securities are never downloaded.
   sorted by `permno` and `date`. Use [`build_MSF!`](@ref) to add market caps and
   delisting-adjusted returns.
 """
-function import_MSF(wrds_conn::Connection;
+function import_MSF(wrds_conn::WRDSConnection;
     date_range::Tuple{Date, Date} = (CRSP_START, Dates.today()),
     variables::Vector{String} = [""]
     )
@@ -108,14 +111,8 @@ function import_MSF(wrds_conn::Connection;
 end
 
 # when there are no connections established
-function import_MSF(;
-    date_range::Tuple{Date, Date} = (CRSP_START, Dates.today()),
-    variables::Vector{String} = [""],
-    user::AbstractString = "", password::AbstractString = "")
-
-    with_wrds_connection(user=user, password=password) do conn
-        import_MSF(conn; date_range=date_range, variables=variables)
-    end
+function import_MSF(; user::AbstractString = "", password::AbstractString = "", kwargs...)
+    with_wrds_connection(conn -> import_MSF(conn; kwargs...); user=user, password=password)
 end
 # ------------------------------------------------------------------------------------------
 
@@ -197,17 +194,11 @@ function build_MSF!(
 
     if clean_cols
         verbose && (@info ". Converting decimal type columns to Float64.")
-        for col in names(df)
-            if eltype(df[!, col]) == Union{Missing,Decimal} || eltype(df[!, col]) <: Union{Missing,AbstractFloat}
-                df[!, col] = convert.(Union{Missing,Float64}, df[!, col])
-            elseif eltype(df[!, col]) == Decimal || eltype(df[!, col]) <: AbstractFloat
-                df[!, col] = Float64.(df[!, col])
-            end
-        end
+        _float64_columns!(df)
     end
 
     if !isempty(save)
-        !isdir(save) && throw(ArgumentError("save argument referes to a non-existing directory: $save"))
+        !isdir(save) && throw(ArgumentError("save argument refers to a non-existing directory: $save"))
         CSV.write(save * "/msf.csv.gz", df, compress=true)
     end
 
@@ -215,6 +206,16 @@ function build_MSF!(
 end
 
 # --
+"""
+    build_MSF(df; missing_delisting_return, save, trim_cols, clean_cols, verbose)
+    build_MSF(wrds_conn; date_range, variables, missing_delisting_return, save, trim_cols,
+        clean_cols, verbose)
+    build_MSF(; user="", password="", <same keywords as with a connection>)
+
+Non-mutating [`build_MSF!`](@ref): on a copy of `df`, or on a fresh [`import_MSF`](@ref) download
+(`date_range` and `variables` go to the import, the other keywords to `build_MSF!`). Without a
+connection, one is opened with [`with_wrds_connection`](@ref) and closed afterwards.
+"""
 function build_MSF(
     df::AbstractDataFrame;
     missing_delisting_return::Union{Real,Nothing} = -0.30,
@@ -231,31 +232,25 @@ function build_MSF(
 end
 
 # --
-function build_MSF(wrds_conn::Connection;
+function build_MSF(wrds_conn::WRDSConnection;
     date_range::Tuple{Date, Date} = (CRSP_START, Dates.today()),
+    variables::Vector{String} = [""],
+    missing_delisting_return::Union{Real,Nothing} = -0.30,
     save::AbstractString = "",
     trim_cols::Bool = false,
-    clean_cols::Bool=false
+    clean_cols::Bool = false,
+    verbose::Bool = false
     )
 
-    df = import_MSF(wrds_conn; date_range=date_range);
-    build_MSF!(df, save = save, trim_cols = trim_cols, clean_cols = clean_cols)
-
+    df = import_MSF(wrds_conn; date_range=date_range, variables=variables)
+    build_MSF!(df; missing_delisting_return=missing_delisting_return,
+        save=save, trim_cols=trim_cols, clean_cols=clean_cols, verbose=verbose)
     return df
 end
 
 # --
-function build_MSF(;
-    date_range::Tuple{Date, Date} = (CRSP_START, Dates.today()),
-    save::AbstractString = "",
-    trim_cols::Bool = false,
-    clean_cols::Bool=false
-    )
-
-    df = import_MSF(; date_range = date_range);
-    build_MSF!(df, save = save, trim_cols = trim_cols, clean_cols = clean_cols)
-
-    return df
+function build_MSF(; user::AbstractString = "", password::AbstractString = "", kwargs...)
+    with_wrds_connection(conn -> build_MSF(conn; kwargs...); user=user, password=password)
 end
 # --------------------------------------------------------------------------------------------------
 
@@ -354,13 +349,7 @@ function build_MSF_v2!(
 
     if clean_cols
         verbose && (@info ". Converting decimal type columns to Float64.")
-        for col in names(df)
-            if eltype(df[!, col]) == Union{Missing,Decimal} || eltype(df[!, col]) <: Union{Missing,AbstractFloat}
-                df[!, col] = convert.(Union{Missing,Float64}, df[!, col])
-            elseif eltype(df[!, col]) == Decimal || eltype(df[!, col]) <: AbstractFloat
-                df[!, col] = Float64.(df[!, col])
-            end
-        end
+        _float64_columns!(df)
     end
 
     if !isempty(save)
@@ -396,8 +385,13 @@ end
 # --------------------------------------------------------------------------------------------------
 """
     import_MSF_v2(wrds_conn; date_range, variables, delisting, common_stock_only, logging_level)
+    import_MSF_v2(; user="", password="", date_range, variables, delisting, common_stock_only,
+        logging_level)
 
 Import the CRSP Monthly Stock File (MSF) from CRSP on WRDS PostGres server from the version 2.0 CIZ files
+
+The form without a connection opens one with [`with_wrds_connection`](@ref) (prompting for
+credentials when `user` is empty), passes every other keyword through, and closes it afterwards.
 
 # Arguments
 - `wrds_conn::Connection`: An existing Postgres connection to WRDS; creates one if empty
@@ -424,7 +418,7 @@ Import the CRSP Monthly Stock File (MSF) from CRSP on WRDS PostGres server from 
     to add an adjusted return, or read `mthdelflg` and handle it yourself. The SIZ to CIZ demo
     page walks through the comparison with the legacy files.
 """
-function import_MSF_v2(wrds_conn::Connection;
+function import_MSF_v2(wrds_conn::WRDSConnection;
     date_range::Tuple{Date, Date} = (CRSP_START, Dates.today()),
     variables::Vector{String} = [""],
     delisting::Bool = true,
@@ -528,13 +522,28 @@ function import_MSF_v2(wrds_conn::Connection;
     return df_msf_v2
 end
 
+# when there are no connections established
+function import_MSF_v2(; user::AbstractString = "", password::AbstractString = "", kwargs...)
+    with_wrds_connection(conn -> import_MSF_v2(conn; kwargs...); user=user, password=password)
+end
+
 # ------------------------------------------------------------------------------------------
 # --------------------------------------------------------------------------------------------------
 
 
 
 # --------------------------------------------------------------------------------------------------
-function import_DSF(wrds_conn::Connection;
+"""
+    import_DSF(wrds_conn; date_range, logging_level)
+    import_DSF(; user="", password="", date_range, logging_level)
+
+Import the legacy (SIZ) CRSP Daily Stock File (`crsp.dsf`): `permno`, `date`, `ret`, `prc`,
+`shrout`, `vol`. See [`import_DSF_v2`](@ref) for the CIZ version.
+
+The form without a connection opens one with [`with_wrds_connection`](@ref) (prompting for
+credentials when `user` is empty), passes every other keyword through, and closes it afterwards.
+"""
+function import_DSF(wrds_conn::WRDSConnection;
     date_range::Tuple{Date, Date} = (CRSP_START, Dates.today()),
     logging_level::Symbol = :debug, # either none, debug, info etc... tbd
     )
@@ -554,13 +563,8 @@ function import_DSF(wrds_conn::Connection;
 end
 
 # when there are no connections established
-function import_DSF(;
-    date_range::Tuple{Date, Date} = (CRSP_START, Dates.today()),
-    user::AbstractString = "", password::AbstractString = "")
-
-    with_wrds_connection(user=user, password=password) do conn
-        import_DSF(conn; date_range=date_range)
-    end
+function import_DSF(; user::AbstractString = "", password::AbstractString = "", kwargs...)
+    with_wrds_connection(conn -> import_DSF(conn; kwargs...); user=user, password=password)
 end
 # ------------------------------------------------------------------------------------------
 
@@ -569,11 +573,14 @@ end
 # --------------------------------------------------------------------------------------------------
 """
     import_DSF_v2(wrds_conn; date_range, delisting, common_stock_only, rows_per_chunk, logging_level)
-    import_DSF_v2(; date_range, delisting, common_stock_only, rows_per_chunk, logging_level,
-        user, password)
+    import_DSF_v2(; user="", password="", date_range, delisting, common_stock_only,
+        rows_per_chunk, logging_level)
 
 Import the CRSP Daily Stock File from WRDS in the version 2.0 CIZ format, sorted by `permno`
 and `dlycaldt`.
+
+The form without a connection opens one with [`with_wrds_connection`](@ref) (prompting for
+credentials when `user` is empty), passes every other keyword through, and closes it afterwards.
 
 # Keywords
 - `date_range::Tuple{Date, Date}`: A tuple of dates to select data (limits the download size)
@@ -591,7 +598,7 @@ and `dlycaldt`.
     as an ordinary `dlyret` observation on the delisting date. `dlydelflg` marks that date, and
     `dlyretmissflg` records why a return could not be computed.
 """
-function import_DSF_v2(wrds_conn::Connection;
+function import_DSF_v2(wrds_conn::WRDSConnection;
     date_range::Tuple{Date, Date} = (CRSP_START, Dates.today()),
     delisting::Bool = true,
     common_stock_only::Bool = true,
@@ -656,19 +663,8 @@ function import_DSF_v2(wrds_conn::Connection;
 end
 
 # when there are no connections established
-function import_DSF_v2(;
-    date_range::Tuple{Date, Date} = (CRSP_START, Dates.today()),
-    delisting::Bool = true,
-    common_stock_only::Bool = true,
-    rows_per_chunk::Integer = 5_000_000,
-    logging_level::Symbol = :debug,
-    user::AbstractString = "", password::AbstractString = "")
-
-    with_wrds_connection(user=user, password=password) do conn
-        import_DSF_v2(conn; date_range=date_range, delisting=delisting,
-                      common_stock_only=common_stock_only, rows_per_chunk=rows_per_chunk,
-                      logging_level=logging_level)
-    end
+function import_DSF_v2(; user::AbstractString = "", password::AbstractString = "", kwargs...)
+    with_wrds_connection(conn -> import_DSF_v2(conn; kwargs...); user=user, password=password)
 end
 
 
@@ -744,28 +740,8 @@ function _get_postgres_columns(table_schema, table_name; wrds_conn, prior_column
     else
         return intersect(uppercase.(postgres_columns), uppercase.(prior_columns))
     end
-end 
+end
 
-
-function _get_postgres_table(table_schema, table_name; wrds_conn, prior_columns::Vector{String} = [""])
-
-    if isempty(prior_columns) || prior_columns == [""]
-        columns = "*"
-    else
-        # Column names are validated against schema when used with _get_postgres_columns
-        columns = join(uppercase.(prior_columns), ", ")
-    end
-
-    # Quote identifiers to prevent SQL injection
-    schema_q = replace(table_schema, "\"" => "\"\"")
-    table_q = replace(table_name, "\"" => "\"\"")
-    postgres_query = """
-        SELECT $columns
-        FROM \"$schema_q\".\"$table_q\"
-    """
-
-    return columntable(_wrds_query(wrds_conn, postgres_query))
-end 
 # --------------------------------------------------------------------------------------------------
 
 

@@ -84,6 +84,9 @@
 
         # Invalid model
         @test_throws ArgumentError event_study(events, df_ret; model=:foo)
+        # windows must run forward
+        @test_throws ArgumentError event_study(events, df_ret; event_window=(5, -5))
+        @test_throws ArgumentError event_study(events, df_ret; estimation_window=(-20, -250))
 
         # Market models need the total market return; the error explains how to build it
         err = try event_study(events, select(df_ret, Not(:mkt))); catch e; e; end

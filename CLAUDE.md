@@ -30,7 +30,11 @@ julia --project=. -e 'using Pkg; Pkg.test()'
 
 - WRDS tests require `WRDS_USERNAME` and `WRDS_PWD` environment variables
 - Local env loaded from `/Users/loulou/Documents/data/.env/.env.gpg` via gpg in `test/runtests.jl`
-- Test suites: KenFrench, FF5, WRDS, betas, Yields, PortfolioUtils, Diagnostics, EventStudy, CRSPDelisting, LinkFunctions, BuildFunctions, Utilities
+- Test suites: KenFrench, FF5, WRDS, betas, Yields, PortfolioUtils, Diagnostics, EventStudy, CRSPDelisting, LinkFunctions, BuildFunctions, Utilities, MockWRDS
+- `MockWRDS` runs every WRDS import offline against an in-memory stand-in (`MockWRDS <: FinanceRoutines.AbstractWRDSConnection`
+  implementing `_wrds_dataframe`); it checks selected columns exist and records the SQL. Extend it when changing an import.
+- Coverage (offline): `julia --code-coverage=/tmp/trace-%p.info` on the test runner, then read the LCOV file
+  (functions that never run are not listed at all, so check them separately)
 - Skip WRDS (no Duo push): `FINANCEROUTINES_TEST_WRDS=false julia --project=. -e 'using Pkg; Pkg.test()'`
   (`=true` requires WRDS; unset runs WRDS only when credentials are available; CI sets `true`)
 - Run selected suites: `Pkg.test(test_args=["Yields", "betas"])`

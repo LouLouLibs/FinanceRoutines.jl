@@ -19,12 +19,30 @@ end
 # columns (permno, codes) are still converted to Int afterwards by `check_integer`.
 const WRDS_TYPE_MAP = Dict{Symbol,Type}(:numeric => Float64)
 
-_wrds_query(conn, query::AbstractString) = execute(conn, query; type_map=WRDS_TYPE_MAP)
-_wrds_query(conn, query::AbstractString, parameters) =
+# Connections the import functions accept: a LibPQ connection, or a stand-in that answers queries
+# itself by implementing `_wrds_dataframe` (the test suite uses one to run the imports offline).
+abstract type AbstractWRDSConnection end
+const WRDSConnection = Union{Connection, AbstractWRDSConnection}
+
+_wrds_query(conn::Connection, query::AbstractString) = execute(conn, query; type_map=WRDS_TYPE_MAP)
+_wrds_query(conn::Connection, query::AbstractString, parameters) =
     execute(conn, query, parameters; type_map=WRDS_TYPE_MAP)
 
-_wrds_dataframe(conn, query::AbstractString, parameters...) =
+_wrds_dataframe(conn::Connection, query::AbstractString, parameters...) =
     DataFrame(columntable(_wrds_query(conn, query, parameters...)))
+
+# clean_cols in the build functions: Decimal (and other non-Float64 float) columns become Float64,
+# keeping `missing`. Data imported since v0.6 is Float64 already; this serves older downloads.
+function _float64_columns!(df::AbstractDataFrame)
+    for col in names(df)
+        T = nonmissingtype(eltype(df[!, col]))
+        (T <: AbstractFloat && T !== Float64) || continue
+        df[!, col] = eltype(df[!, col]) >: Missing ?
+            Union{Missing, Float64}[ismissing(x) ? missing : Float64(x) for x in df[!, col]] :
+            Float64[Float64(x) for x in df[!, col]]
+    end
+    return df
+end
 
 # convert integer-valued numeric columns (identifiers, codes) to Int. Columns that are entirely
 # missing keep their type: converting them would narrow the column to `Missing` (a short date range
@@ -98,13 +116,19 @@ end
 ```
 """
 function with_wrds_connection(f::Function; user::AbstractString="", password::AbstractString="")
-    conn = user == "" ? open_wrds_pg() : open_wrds_pg(user, password)
+    conn = _WRDS_CONNECTOR[](user, password)
     try
         return f(conn)
     finally
         close(conn)
     end
 end
+
+# How with_wrds_connection opens a connection: prompts when `user` is empty. Held in a Ref so the
+# tests can substitute a fake connection and check the connection-free wrappers offline.
+_open_wrds_connection(user::AbstractString, password::AbstractString) =
+    isempty(user) ? open_wrds_pg() : open_wrds_pg(user, password)
+const _WRDS_CONNECTOR = Ref{Function}(_open_wrds_connection)
 # --------------------------------------------------------------------------------------------------
 
 

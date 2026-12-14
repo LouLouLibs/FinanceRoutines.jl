@@ -14,11 +14,12 @@
 # ------------------------------------------------------------------------------------------
 """
     import_Funda(wrds_conn; date_range, variables, filter_variables)
-    import_Funda(;
-        date_range::Tuple{Date, Date} = (Date("1950-01-01"), Dates.today()),
-        variables = nothing, filter_variables = Dict(:CURCD => "USD"), user="", password="")
+    import_Funda(; user="", password="", date_range, variables, filter_variables)
 
 Import the funda file from CapitalIQ Compustat on WRDS Postgres server
+
+The form without a connection opens one with [`with_wrds_connection`](@ref) (prompting for
+credentials when `user` is empty), passes every other keyword through, and closes it afterwards.
 
 # Arguments
 - `wrds_conn::Connection`: An existing Postgres connection to WRDS; creates one if empty
@@ -34,7 +35,7 @@ Import the funda file from CapitalIQ Compustat on WRDS Postgres server
 # Returns
 - `df_funda::DataFrame`: DataFrame with compustat funda file
 """
-function import_Funda(wrds_conn::Connection;
+function import_Funda(wrds_conn::WRDSConnection;
     date_range::Tuple{Date,Date}=(COMPUSTAT_START, Dates.today()),
     variables::Union{Nothing,Vector{String}}=nothing,
     filter_variables::Union{Nothing,AbstractDict}=Dict(:CURCD => "USD")  # if you want something fanciers ... export variable and do it later
@@ -87,16 +88,8 @@ function import_Funda(wrds_conn::Connection;
 
 end
 
-function import_Funda(;
-    date_range::Tuple{Date,Date}=(COMPUSTAT_START, Dates.today()),
-    variables::Union{Nothing,Vector{String}}=nothing,
-    filter_variables::Union{Nothing,AbstractDict}=Dict(:CURCD => "USD"),
-    user::String="", password::String="")
-
-    with_wrds_connection(user=user, password=password) do conn
-        import_Funda(conn; date_range=date_range, variables=variables,
-            filter_variables=filter_variables)
-    end
+function import_Funda(; user::AbstractString = "", password::AbstractString = "", kwargs...)
+    with_wrds_connection(conn -> import_Funda(conn; kwargs...); user=user, password=password)
 end
 # ------------------------------------------------------------------------------------------
 
@@ -150,11 +143,7 @@ function build_Funda!(df::DataFrame;
 
     if clean_cols
         verbose && (@info ". Converting decimal type columns to Float64.")
-        for col in names(df)
-            if eltype(df[!, col]) == Union{Missing,Decimal}
-                df[!, col] = convert.(Union{Missing,Float64}, df[!, col])
-            end
-        end
+        _float64_columns!(df)
     end
 
     return df
@@ -177,7 +166,7 @@ end
 
 # ------------------------------------------------------------------------------------------
 # Session cache for funda columns — queried once per session, falls back to hardcoded list
-const _funda_columns_cache = Ref{Vector{String}}()
+const _funda_columns_cache = Ref{Union{Nothing,Vector{String}}}(nothing)
 
 """
     _get_funda_columns(wrds_conn) -> Vector{String}
@@ -186,9 +175,7 @@ Get valid column names for comp.funda. Queries the schema at runtime and caches
 for the session. Falls back to the hardcoded `compd_funda` list on error.
 """
 function _get_funda_columns(wrds_conn)
-    if isassigned(_funda_columns_cache)
-        return _funda_columns_cache[]
-    end
+    isnothing(_funda_columns_cache[]) || return _funda_columns_cache[]
     try
         cols = _get_postgres_columns("comp", "funda"; wrds_conn=wrds_conn)
         _funda_columns_cache[] = cols

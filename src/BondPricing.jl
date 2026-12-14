@@ -92,6 +92,8 @@ function bond_yield_excel(
     end
     frequency in (1, 2, 4) || throw(ArgumentError("frequency must be 1, 2 or 4, got $frequency"))
     basis in 0:4 || throw(ArgumentError("basis must be 0, 1, 2, 3 or 4, got $basis"))
+    price > 0 || throw(ArgumentError("price must be positive, got $price"))
+    redemption > 0 || throw(ArgumentError("redemption must be positive, got $redemption"))
 
     # Coupon dates count back from maturity in whole periods. When maturity is the last day of its
     # month, every coupon date is a month-end too (2020-08-31 → 2020-02-29 → 2019-08-31 ...);
@@ -220,6 +222,10 @@ function bond_yield(price, face_value, coupon_rate, years_to_maturity, frequency
                    method=:brent, bracket=(-0.5, 1.0))
 
     method == :brent || throw(ArgumentError("method must be :brent (the only one implemented), got :$method"))
+    price > 0 || throw(ArgumentError("price must be positive, got $price"))
+    face_value > 0 || throw(ArgumentError("face_value must be positive, got $face_value"))
+    years_to_maturity > 0 || throw(ArgumentError("years_to_maturity must be positive, got $years_to_maturity"))
+    frequency > 0 || throw(ArgumentError("frequency must be positive, got $frequency"))
     
     total_periods = years_to_maturity * frequency
     # Coupons remaining: one at each of α, α+1, ..., total_periods periods from now, where

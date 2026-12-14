@@ -24,6 +24,7 @@ const testsuite = [
     "LinkFunctions",
     "BuildFunctions",
     "Utilities",
+    "MockWRDS",
 ]
 # suites that query WRDS (need credentials, and trigger a Duo push)
 const wrds_suites = ["WRDS"]
