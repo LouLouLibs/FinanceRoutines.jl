@@ -36,7 +36,7 @@ size factor, value factor, and risk-free rate) at the specified frequency.
 
 # Returns
 - `DataFrame`: Fama-French 3-factor data with columns:
-  - **Monthly/Annual**: `datem`/`datey`, `mktrf`, `smb`, `hml`, `rf`
+  - **Monthly/Annual**: `datem` (`MonthlyDate`) / `datey` (`Int`), `mktrf`, `smb`, `hml`, `rf`
   - **Daily**: `date`, `mktrf`, `smb`, `hml`, `rf`
 
 Where:
@@ -63,6 +63,8 @@ daily_ff = import_FF3(frequency=:daily)
 - Date formats are automatically parsed to appropriate Julia date types
 - Missing values are filtered out from the datasets
 - Requires internet connection to download data
+- Factor returns are in **percent**, as published (`0.53` means 0.53%). CRSP returns are
+  decimals: divide by 100 before combining them
 
 # Data Source
 Kenneth R. French Data Library: https://mba.tuck.dartmouth.edu/pages/faculty/ken.french/data_library.html
@@ -91,6 +93,8 @@ function _import_ff_factors(frequency::Symbol, url_mth_yr, url_daily, col_types;
         z, csv_file = _download_ff_zip(url_mth_yr)
         df = copy(_parse_ff_annual(csv_file, types=col_types, col_names=col_names_annual))
         close(z)
+        # the year arrives as a padded string ("  1927"); return it as an Int
+        transform!(df, col_names_annual[1] => ByRow(x -> parse(Int, strip(x))) => col_names_annual[1])
         return df
 
     elseif frequency == :monthly
@@ -248,6 +252,8 @@ Where:
 - `cma`: Conservative minus aggressive (investment)
 - `rf`: Risk-free rate
 
+Factor returns are in **percent**, as published (`0.53` means 0.53%); annual `datey` is an `Int`.
+
 # Examples
 ```julia
 monthly_ff5 = import_FF5()
@@ -285,6 +291,8 @@ Import Fama-French momentum factor from Ken French's data library.
   - **Monthly**: `datem`, `mom`
   - **Annual**: `datey`, `mom`
   - **Daily**: `date`, `mom`
+
+`mom` is in **percent**, as published; annual `datey` is an `Int`.
 
 # Examples
 ```julia
