@@ -17,11 +17,11 @@
         permno = vcat(fill(1, n), fill(2, n)),
         date = vcat(trading_days, trading_days),
         ret = vcat(0.001 .+ 0.01 .* randn(n), 0.0005 .+ 0.015 .* randn(n)),
-        mktrf = vcat(repeat([0.0005 + 0.008 * randn()], n), repeat([0.0005 + 0.008 * randn()], n))
+        mkt = vcat(repeat([0.0005 + 0.008 * randn()], n), repeat([0.0005 + 0.008 * randn()], n))
     )
-    # Regenerate mktrf properly (same market for both firms on same date)
+    # Regenerate the market return properly (same market for both firms on same date)
     mkt_returns = 0.0005 .+ 0.008 .* randn(n)
-    df_ret.mktrf = vcat(mkt_returns, mkt_returns)
+    df_ret.mkt = vcat(mkt_returns, mkt_returns)
 
     # Inject a large positive event: +20% abnormal return on event day for firm 1
     # Must be large enough to dominate cumulative noise over the 21-day event window
@@ -84,6 +84,42 @@
 
         # Invalid model
         @test_throws ArgumentError event_study(events, df_ret; model=:foo)
+
+        # Market models need the total market return; the error explains how to build it
+        err = try event_study(events, select(df_ret, Not(:mkt))); catch e; e; end
+        @test err isa ArgumentError
+        @test occursin("total market return", sprint(showerror, err))
+
+        # unsorted input gives the same result (sorting happens only when needed)
+        shuffled = df_ret[reverse(1:nrow(df_ret)), :]
+        @test isequal(event_study(events, shuffled), event_study(events, df_ret))
+    end
+
+    # ---- Exact CAR / BHAR definitions (issue #49) ----
+    # BHAR = prod(1 + r) - prod(1 + benchmark) over the event window; CAR = sum(r - benchmark)
+    @testset "CAR and BHAR definitions" begin
+        days = filter(d -> Dates.dayofweek(d) <= 5, Date("2020-01-01"):Day(1):Date("2020-12-31"))[1:80]
+        m = [0.001 * ((i % 7) - 3) for i in 1:80]                    # market return
+        r = 0.0002 .+ 1.5 .* m                                        # exact market model: α, β
+        r[70] += 0.05                                                 # event-day bump
+        df = DataFrame(permno = fill(1, 80), date = days, ret = r, mkt = m)
+        ev = DataFrame(permno = [1], event_date = [days[70]])
+        w = 68:72                                                     # event window (-2, 2)
+        kw = (event_window=(-2, 2), estimation_window=(-60, -5))
+
+        res = event_study(ev, df; model=:market_adjusted, kw...)
+        @test res.car[1] ≈ sum(r[w] .- m[w])
+        @test res.bhar[1] ≈ prod(1 .+ r[w]) - prod(1 .+ m[w])
+
+        res = event_study(ev, df; model=:market_model, kw...)
+        normal = 0.0002 .+ 1.5 .* m[w]
+        @test res.car[1] ≈ 0.05 atol=1e-12
+        @test res.bhar[1] ≈ prod(1 .+ r[w]) - prod(1 .+ normal) atol=1e-12
+
+        res = event_study(ev, df; model=:mean_adjusted, kw...)
+        mu = mean(r[10:65])                                           # estimation window (-60, -5)
+        @test res.car[1] ≈ sum(r[w] .- mu)
+        @test res.bhar[1] ≈ prod(1 .+ r[w]) - (1 + mu)^5
     end
 
 end
