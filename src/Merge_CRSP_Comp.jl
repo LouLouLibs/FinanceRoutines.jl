@@ -8,8 +8,9 @@
 
 # --------------------------------------------------------------------------------------------------
 # List of exported functions
-# export link_Funda
-# export link_MSF
+# export import_ccm_link
+# export add_permno_to_funda, add_gvkey_to_msf
+# export link_Funda, link_MSF  (deprecated)
 # --------------------------------------------------------------------------------------------------
 
 
@@ -77,7 +78,7 @@ df_linktable = import_ccm_link(user="myusername", password="mypassword")
 # References
 - WRDS CCM Database documentation: https://wrds-www.wharton.upenn.edu/pages/support/manuals-and-overviews/crsp/crspcompustat-merged-ccm/
 
-See also: [`link_Funda`](@ref), [`link_MSF`](@ref), [`open_wrds_pg`](@ref)
+See also: [`add_permno_to_funda`](@ref), [`add_gvkey_to_msf`](@ref), [`open_wrds_pg`](@ref)
 """
 function import_ccm_link(wrds_conn::Connection)
 
@@ -119,157 +120,165 @@ end
 
 # --------------------------------------------------------------------------------------------------
 """
-    link_Funda(df_linktable::DataFrame, df_funda::DataFrame, variables::Vector{Symbol}=Symbol[])
+    add_permno_to_funda(df_linktable, df_funda; link_variables=Symbol[], keep_unmatched=false)
 
-Link Compustat fundamentals data with CRSP security identifiers using a linking table.
+Add the CRSP `:permno` to Compustat fundamentals, using the link that is valid on each `:datadate`.
 
-This function performs a temporal join between Compustat fundamental data and a security 
-linking table (typically CRSP/Compustat Merged Database linking table) to assign PERMNO 
-identifiers to Compustat records based on valid date ranges.
+The match is on `:gvkey`, with `:datadate` inside the link's `[linkdt, linkenddt]` window.
+Every column of `df_funda` is kept.
 
 # Arguments
-- `df_linktable::DataFrame`: Linking table containing the mapping between GVKEY and PERMNO 
-  identifiers. Must include columns:
-  - `:gvkey`: Compustat's permanent company identifier
-  - `:linkdt`: Start date of the link validity period
-  - `:linkenddt`: End date of the link validity period
-  - `:permno`: CRSP's permanent security identifier
-  - Additional columns that will be removed: `:linkprim`, `:liid`, `:linktype`
+- `df_linktable::DataFrame`: CRSP/Compustat link table, as returned by [`import_ccm_link`](@ref).
+  Needs `:gvkey`, `:permno`, `:linkdt`, `:linkenddt`.
+- `df_funda::DataFrame`: Compustat fundamentals. Needs `:gvkey` and `:datadate`; must not
+  already have a `:permno` column.
 
-- `df_funda::DataFrame`: Compustat fundamentals data. Must include columns:
-  - `:gvkey`: Compustat's permanent company identifier
-  - `:datadate`: Date of the fundamental data observation
-
-- `variables::Vector{Symbol}=Symbol[]`: which existing variables in the dataframe do we want to keep
+# Keywords
+- `link_variables::Vector{Symbol}=Symbol[]`: extra link-table columns to carry over,
+  e.g. `[:linktype, :linkprim]`.
+- `keep_unmatched::Bool=false`: `false` drops Compustat rows with no valid link;
+  `true` keeps them with `permno = missing`.
 
 # Returns
-- `DataFrame`: Joined dataset containing all columns from `df_funda` plus `:permno` from 
-  the linking table. The following columns from the linking table are excluded from output:
-  `:gvkey_1`, `:linkprim`, `:liid`, `:linktype`, `:linkdt`, `:linkenddt`
-
-# Details
-The function performs an inner join where:
-1. Records are matched on `:gvkey`
-2. The `:datadate` from fundamentals must fall within the valid link period 
-   `[linkdt, linkenddt]` from the linking table
-
-This ensures that each fundamental data observation is matched with the correct PERMNO 
-based on the security's identification history, handling cases where companies change 
-their CRSP identifiers over time.
+`df_funda`'s columns, then `:permno`, then `link_variables`. A row whose `:datadate` falls in
+several link windows appears once per link.
 
 # Examples
 ```julia
-# Load linking table and fundamentals data
-df_linktable = load_ccm_links()
-df_funda = load_compustat_funda()
-
-# Link the datasets
-linked_data = link_Funda(df_linktable, df_funda)
-# Result contains fundamental data with PERMNO identifiers added
+df_linktable = import_ccm_link(wrds_conn)
+df_funda = build_Funda(import_Funda(wrds_conn))
+df = add_permno_to_funda(df_linktable, df_funda)
+df = add_permno_to_funda(df_linktable, df_funda; link_variables=[:linktype], keep_unmatched=true)
 ```
 
-# Notes
-Uses FlexiJoins.innerjoin for temporal joining capabilities
-Only records with valid links during the observation date are retained
+See also: [`add_gvkey_to_msf`](@ref), [`import_ccm_link`](@ref)
+"""
+function add_permno_to_funda(df_linktable::DataFrame, df_funda::DataFrame;
+    link_variables::Vector{Symbol}=Symbol[], keep_unmatched::Bool=false)
+
+    return _add_link_identifier(df_linktable, df_funda;
+        key=:gvkey, date_col=:datadate, new_id=:permno, data_name="df_funda",
+        link_variables=link_variables, keep_unmatched=keep_unmatched)
+end
+
+
+"""
+    add_gvkey_to_msf(df_linktable, df_msf; link_variables=Symbol[], keep_unmatched=true)
+
+Add the Compustat `:gvkey` to CRSP monthly stock data, using the link that is valid on each `:date`.
+
+The match is on `:permno`, with `:date` inside the link's `[linkdt, linkenddt]` window.
+Every column of `df_msf` is kept.
+
+# Arguments
+- `df_linktable::DataFrame`: CRSP/Compustat link table, as returned by [`import_ccm_link`](@ref).
+  Needs `:permno`, `:gvkey`, `:linkdt`, `:linkenddt`.
+- `df_msf::DataFrame`: CRSP monthly stock data. Needs `:permno` and `:date`; must not
+  already have a `:gvkey` column.
+
+# Keywords
+- `link_variables::Vector{Symbol}=Symbol[]`: extra link-table columns to carry over,
+  e.g. `[:linktype, :linkprim]`.
+- `keep_unmatched::Bool=true`: `true` keeps CRSP rows with no valid link, with
+  `gvkey = missing`; `false` drops them.
+
+# Returns
+`df_msf`'s columns, then `:gvkey`, then `link_variables`. A row whose `:date` falls in several
+link windows appears once per link.
+
+# Examples
+```julia
+df_linktable = import_ccm_link(wrds_conn)
+df_msf = add_gvkey_to_msf(df_linktable, df_msf)
+# CRSP/Compustat merged file, matching on fiscal year
+transform!(df_msf, :date => ByRow(year) => :datey)
+df_ccm = innerjoin(df_msf, df_funda, on=[:gvkey, :datey], matchmissing=:notequal)
+```
+
+See also: [`add_permno_to_funda`](@ref), [`import_ccm_link`](@ref)
+"""
+function add_gvkey_to_msf(df_linktable::DataFrame, df_msf::DataFrame;
+    link_variables::Vector{Symbol}=Symbol[], keep_unmatched::Bool=true)
+
+    return _add_link_identifier(df_linktable, df_msf;
+        key=:permno, date_col=:date, new_id=:gvkey, data_name="df_msf",
+        link_variables=link_variables, keep_unmatched=keep_unmatched)
+end
+
+
+# Shared implementation: temporal join of `df` with the link table on `key`, keeping the link
+# whose [linkdt, linkenddt] window contains `date_col`, and adding `new_id` + `link_variables`.
+function _add_link_identifier(df_linktable::DataFrame, df::DataFrame;
+    key::Symbol, date_col::Symbol, new_id::Symbol, data_name::String,
+    link_variables::Vector{Symbol}, keep_unmatched::Bool)
+
+    link_cols = propertynames(df_linktable)
+    data_cols = propertynames(df)
+    missing_link = setdiff([key, new_id, :linkdt, :linkenddt], link_cols)
+    isempty(missing_link) ||
+        throw(ArgumentError("df_linktable is missing required columns: $(missing_link)"))
+    missing_data = setdiff([key, date_col], data_cols)
+    isempty(missing_data) ||
+        throw(ArgumentError("$data_name is missing required columns: $(missing_data)"))
+    new_id ∈ data_cols &&
+        throw(ArgumentError("$data_name already has a :$new_id column; drop or rename it first"))
+    unknown = setdiff(link_variables, link_cols)
+    isempty(unknown) ||
+        throw(ArgumentError("link_variables not found in df_linktable: $(unknown)"))
+    clash = intersect(link_variables, data_cols)
+    isempty(clash) ||
+        throw(ArgumentError("link_variables already present in $data_name: $(clash)"))
+
+    df_link = select(df_linktable, unique(vcat([key, new_id, :linkdt, :linkenddt], link_variables)))
+    df_link = filter(new_id => !ismissing, df_link)
+
+    join_fn = keep_unmatched ? FlexiJoins.leftjoin : FlexiJoins.innerjoin
+    df_linked = join_fn((df, df_link),
+        by_key(key) & by_pred(date_col, ∈, x -> x.linkdt..x.linkenddt))
+
+    # the right-hand `key` comes back as `key_1`; keep the data columns, then the new identifier
+    return select!(df_linked, unique(vcat(data_cols, new_id, link_variables)))
+end
+# --------------------------------------------------------------------------------------------------
+
+
+# --------------------------------------------------------------------------------------------------
+# Deprecated names (kept working; see issue #22)
+"""
+    link_Funda(df_linktable, df_funda, variables=Symbol[])
+
+!!! warning "Deprecated"
+    Use [`add_permno_to_funda`](@ref)`(df_linktable, df_funda; link_variables=variables)`.
+    Since v0.5.2 this also keeps all `df_funda` columns; before, it dropped them (issue #22).
 """
 function link_Funda(df_linktable::DataFrame, df_funda::DataFrame,
     variables::Vector{Symbol}=Symbol[])
-
-    funda_link_permno = FlexiJoins.innerjoin(
-        (select(df_funda, :gvkey, :datadate), df_linktable),
-        by_key(:gvkey) & by_pred(:datadate, ∈, x->x.linkdt..x.linkenddt) )
-    
-    variables_to_remove = vcat(:gvkey_1,
-        setdiff([:linkprim, :liid, :linktype, :linkdt, :linkenddt], variables) )
-
-    select!(funda_link_permno,
-        Not(variables_to_remove))
-
-    return funda_link_permno
-
+    Base.depwarn("`link_Funda(df_linktable, df_funda, variables)` is deprecated, use " *
+        "`add_permno_to_funda(df_linktable, df_funda; link_variables=variables)` instead.", :link_Funda)
+    # old behavior silently ignored names that were not link-table columns
+    link_variables = intersect(setdiff(variables, propertynames(df_funda)), propertynames(df_linktable))
+    return add_permno_to_funda(df_linktable, df_funda; link_variables=link_variables)
 end
-# ------------------------------------------------------------------------------------------
 
-
-
-# ------------------------------------------------------------------------------------------
 """
-    link_MSF(df_linktable::DataFrame, df_msf::DataFrame; variables::Vector{Symbol}=Symbol[])
+    link_MSF(df_linktable, df_msf; variables=Symbol[])
 
-Link CRSP monthly stock file data with Compustat identifiers using a linking table.
-
-This function performs a temporal join to add GVKEY (Compustat identifiers) to CRSP monthly 
-stock data, enabling cross-database analysis between CRSP and Compustat datasets.
-
-# Arguments
-- `df_linktable::DataFrame`: Linking table containing the mapping between PERMNO and GVKEY 
-  identifiers. Must include columns:
-  - `:permno`: CRSP's permanent security identifier
-  - `:gvkey`: Compustat's permanent company identifier
-  - `:linkdt`: Start date of the link validity period
-  - `:linkenddt`: End date of the link validity period
-
-- `df_msf::DataFrame`: CRSP monthly stock file data. Must include columns:
-  - `:permno`: CRSP's permanent security identifier
-  - `:date`: Date of the stock observation
-  - Additional columns as specified in `variables` (if any)
-
-# Keyword Arguments
-- `variables::Vector{Symbol}=Symbol[]`: Optional list of additional columns to retain from 
-  the linking process. Only columns that exist in both datasets will be kept.
-
-# Returns
-- `DataFrame`: Original CRSP data with GVKEY identifiers added where valid links exist. 
-  Includes:
-  - All original columns from `df_msf`
-  - `:gvkey`: Compustat identifier (where available)
-  - `:datey`: Year extracted from the `:date` column
-  - Any additional columns specified in `variables` that exist in the joined data
-
-# Details
-The function performs a two-step process:
-1. **Inner join with temporal filtering**: Matches CRSP records to the linking table where 
-   the stock date falls within the valid link period `[linkdt, linkenddt]`
-2. **Left join back to original data**: Ensures all original CRSP records are retained, 
-   with GVKEY values added only where valid links exist
-
-Records with missing GVKEY values after the initial join are filtered out before the 
-merge-back step, ensuring only valid links are propagated.
-
-# Examples
-```julia
-# Load data
-df_linktable = load_ccm_links()
-df_msf = load_crsp_monthly()
-
-# Basic linking
-linked_msf = link_MSF(df_linktable, df_msf)
-
-# Include additional variables from the linking table
-linked_msf = link_MSF(df_linktable, df_msf, variables=[:linkprim, :linktype])
-```
+!!! warning "Deprecated"
+    Use [`add_gvkey_to_msf`](@ref)`(df_linktable, df_msf; link_variables=variables)`.
+    `link_MSF` also adds a `:datey` column (year of `:date`); `add_gvkey_to_msf` does not.
 """
 function link_MSF(df_linktable::DataFrame, df_msf::DataFrame;
     variables::Vector{Symbol}=Symbol[])
-
-# Merge with CRSP
-    df_msf_linked = FlexiJoins.innerjoin(
-        (df_msf, df_linktable),
-        by_key(:permno) & by_pred(:date, ∈, x->x.linkdt..x.linkenddt)
-    )
-    @p df_msf_linked |> filter!(.!ismissing.(_.gvkey))
-    col_keep = vcat([:date, :permno, :gvkey], intersect(variables, propertynames(df_msf_linked))) |> unique
-    select!(df_msf_linked, col_keep)
-    
-# merge this back
-    df_msf_linked = leftjoin(df_msf, df_msf_linked, on = [:date, :permno], source="_merge")
+    Base.depwarn("`link_MSF(df_linktable, df_msf; variables)` is deprecated, use " *
+        "`add_gvkey_to_msf(df_linktable, df_msf; link_variables=variables)` instead " *
+        "(it does not add the `:datey` column).", :link_MSF)
+    # old behavior silently ignored names that were not link-table columns
+    link_variables = intersect(setdiff(variables, propertynames(df_msf)), propertynames(df_linktable))
+    df_msf_linked = add_gvkey_to_msf(df_linktable, df_msf; link_variables=link_variables)
     transform!(df_msf_linked, :date => ByRow(year) => :datey)
-    select!(df_msf_linked, Not(:_merge))
-
-
     return df_msf_linked
 end
-# ------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------------------
 
 
 
