@@ -1,5 +1,17 @@
 
 # --------------------------------------------------------------------------------------------------
+_finite_value(x) = !ismissing(x) && isfinite(x)
+
+# Sorted panels put duplicate entity-date keys side by side.
+function _check_sorted_keys(ids, dates, source)
+    for i in 2:length(ids)
+        if isequal(ids[i], ids[i-1]) && isequal(dates[i], dates[i-1])
+            throw(ArgumentError("Multiple $source rows for ID $(ids[i]) on $(dates[i])"))
+        end
+    end
+    return nothing
+end
+
 function check_integer(x::AbstractVector)
     for i in x
         !(typeof(i) <: Union{Missing, Number}) && return false
@@ -13,7 +25,7 @@ end
 
 
 # --------------------------------------------------------------------------------------------------
-# Every package query goes through `_wrds_query`, which reads Postgres NUMERIC columns as Float64.
+# Every package query goes through `_wrds_dataframe`, which reads Postgres NUMERIC columns as Float64.
 # LibPQ's default is Decimals.Decimal, a BigInt per cell: about 24x slower to parse and 7x larger
 # (issue #52). Float64 is exact enough for prices, returns and accounting data, and integer-valued
 # columns (permno, codes) are still converted to Int afterwards by `check_integer`.
@@ -24,12 +36,24 @@ const WRDS_TYPE_MAP = Dict{Symbol,Type}(:numeric => Float64)
 abstract type AbstractWRDSConnection end
 const WRDSConnection = Union{Connection, AbstractWRDSConnection}
 
-_wrds_query(conn::Connection, query::AbstractString) = execute(conn, query; type_map=WRDS_TYPE_MAP)
-_wrds_query(conn::Connection, query::AbstractString, parameters) =
-    execute(conn, query, parameters; type_map=WRDS_TYPE_MAP)
+function _wrds_dataframe(conn::WRDSConnection, query::AbstractString, parameters...)
+    result = execute(conn, query, parameters...; type_map=WRDS_TYPE_MAP)
+    try
+        return DataFrame(columntable(result))
+    finally
+        close(result)
+    end
+end
 
-_wrds_dataframe(conn::Connection, query::AbstractString, parameters...) =
-    DataFrame(columntable(_wrds_query(conn, query, parameters...)))
+function _import_progress(level, message)
+    if level == :debug
+        @debug message
+    elseif level == :info
+        @info message
+    elseif level != :none
+        throw(ArgumentError("logging_level must be :debug, :info or :none"))
+    end
+end
 
 # clean_cols in the build functions: Decimal (and other non-Float64 float) columns become Float64,
 # keeping `missing`. Data imported since v0.6 is Float64 already; this serves older downloads.

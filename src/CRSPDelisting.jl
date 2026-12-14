@@ -62,10 +62,8 @@ _is_performance_delisting(action, reason) =
 Delisting-adjusted return for a single security-month, together with a `Symbol` recording how it
 was produced. See [`build_MSF_v2!`](@ref) for the user-facing entry point.
 
-CIZ `DelRet` is a *within-month event* return, not a monthly total, so it **compounds** with
-`mthret` rather than replacing it. This is the opposite of the legacy SIZ convention in
-`build_MSF!`, and is verified against CRSP: on `A`/`P` months the compounded value reproduces
-`MthRet` exactly for 98.7% / 99.1% of observations, against 4.8% / 8.4% for replacement.
+For G months the known event return compounds with the trading return. The event
+valuation may become available after month-end, so this is an ex-post adjustment.
 """
 function _adjust_delisting_return(mthret, mthdelflg, delret, delactiontype, delreasontype;
     missing_delisting_return::Union{Real,Nothing} = -0.30)
@@ -97,8 +95,7 @@ function _adjust_delisting_return(mthret, mthdelflg, delret, delactiontype, delr
 
     # Everything else keeps CRSP's trading return. Notably we do NOT apply the legacy SIZ -1.0
     # catch-all: this bucket contains mergers (MER/UNAV) and venue changes (GDR/MVPAC), where
-    # -1.0 would fabricate a total loss, and unlike SIZ the CIZ mthret always carries the real
-    # trading return that -1.0 would discard.
+    # -1.0 would fabricate a total loss.
     return (mthret, :unavailable)
 end
 # --------------------------------------------------------------------------------------------------
@@ -113,8 +110,8 @@ Delisting-adjusted return for one legacy (SIZ) security-month; see [`build_MSF!`
 function _adjust_siz_delisting_return(ret, dlstcd, dlret;
     missing_delisting_return::Union{Real,Nothing} = -0.30)
 
-    ismissing(dlstcd) && return ret
     !ismissing(dlret) && return (1 + coalesce(ret, 0)) * (1 + dlret) - 1
+    ismissing(dlstcd) && return ret
     if !isnothing(missing_delisting_return) && _is_siz_performance_delisting(dlstcd)
         return (1 + coalesce(ret, 0)) * (1 + missing_delisting_return) - 1
     end

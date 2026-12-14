@@ -207,3 +207,16 @@ end
     df2 = FinanceRoutines.build_MSF(select(df, Not([:mktcap, :l1m_mktcap, :ret_adj])); missing_delisting_return = nothing)
     @test ismissing(df2.ret_adj[4])
 end
+
+@testset "Delisting adjustments with partial schemas" begin
+    g = build_MSF_v2(DataFrame(mthret=[0.1], mthdelflg=["G"], delret=[-0.8]))
+    @test g.mthret_adj[1] ≈ -0.78 && g.mthret_adj_src == [:delret]
+    m = build_MSF_v2(DataFrame(mthret=[missing], mthdelflg=["M"],
+        delactiontype=["GDR"], delreasontype=["BKPY"]))
+    @test m.mthret_adj[1] ≈ -0.3 && m.mthret_adj_src == [:imputed]
+    @test FinanceRoutines._adjust_siz_delisting_return(0.1, missing, -0.8) ≈ -0.78
+    empty_msf = DataFrame(permno=Int[], datem=FinanceRoutines.MonthlyDate[], shrout=Float64[],
+        prc=Float64[], ret=Float64[], dlret=Float64[], dlstcd=Int[])
+    out = build_MSF(empty_msf)
+    @test isempty(out) && issubset([:ret_adj, :l1m_mktcap, :mktcap], propertynames(out))
+end

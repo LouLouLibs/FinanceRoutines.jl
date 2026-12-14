@@ -37,6 +37,16 @@ function FinanceRoutines._wrds_dataframe(c::MockWRDS, query::AbstractString, par
     missing_cols = setdiff(cols, names(df))
     isempty(missing_cols) || error("query selects columns $table does not have: $missing_cols")
     out = df
+    # The mock receives pre-joined MSF rows. Check positional bindings separately
+    # and exercise the additional Compustat filters against the fixture.
+    placeholders = [parse(Int, m.captures[1]) for m in eachmatch(r"\$(\d+)", query)]
+    sort(unique(placeholders)) == collect(1:length(params)) || error("incorrect SQL bindings")
+    if table == "comp.funda"
+        for m in eachmatch(r"AND \((\w+) = \$(\d+) OR \1 IS NULL\)", query)
+            col, idx = lowercase(m.captures[1]), parse(Int, m.captures[2])
+            out = filter(col => x -> ismissing(x) || x == params[idx], out)
+        end
+    end
     if haskey(c.datecol, table) && length(params) >= 2 && params[1] isa Date
         d = c.datecol[table]
         out = out[coalesce.((out[!, d] .>= params[1]) .& (out[!, d] .<= params[2]), false), :]
@@ -61,7 +71,7 @@ end
     sql_of(c, needle) = first(q for (q, _) in c.queries if occursin(needle, q))
     params_of(c, needle) = first(p for (q, p) in c.queries if occursin(needle, q))
 
-    # restores the connection opener and the Funda column cache whatever happens in a test
+    # Restore the connection opener even if a test fails.
     function with_mock_connector(f, mock)
         seen = Tuple{String, String}[]
         old = FinanceRoutines._WRDS_CONNECTOR[]
@@ -89,14 +99,18 @@ end
         altprc = UF(10.0, 11.0, 12.0, 5.0, 5.1),
         cfacpr = UF(1.0, 1.0, 1.0, 1.0, 1.0),
         exchcd = UI(1, 1, 1, 3, 3),
+        siccd  = UI(3890, 3990, 3990, 2834, 2834),
         hsiccd = UI(3990, 3990, 3990, 2834, 2834),
         naics  = Ustr(missing, missing, missing, missing, missing),   # all missing (v0.6.0 CI bug)
         shrcd  = UI(10, 10, 10, 11, 11),
         dlret  = UF(missing, -0.20, missing, missing, missing),
-        dlstcd = UI(missing, 231, missing, missing, missing))
+        dlpdt  = Union{Missing,Date}[missing, Date(2000,2,14), missing, missing, missing],
+        dlamt  = UF(missing, 1.25, missing, missing, missing),
+        dlstdt = Union{Missing,Date}[missing, Date(2000,2,15), missing, missing, Date(2000,2,22)],
+        dlstcd = UI(missing, 231, missing, missing, 574))
     msf_schema = Dict(
         "crsp.msf"      => ["permno", "date", "ret", "retx", "shrout", "prc", "altprc", "cfacpr"],
-        "crsp.msenames" => ["permno", "namedt", "nameendt", "shrcd", "exchcd", "hsiccd", "naics"])
+        "crsp.msenames" => ["permno", "namedt", "nameendt", "shrcd", "exchcd", "hsiccd", "siccd", "naics"])
     mock_msf() = MockWRDS(Dict("crsp.msf" => msf_result), msf_schema, Dict("crsp.msf" => :date))
 
     @testset "import_MSF" begin
@@ -116,6 +130,18 @@ end
         @test occursin("n.shrcd IN (10, 11) AND n.exchcd IN (1, 2, 3)", q)
         @test occursin("LEFT JOIN crsp.msedelist", q) && occursin("ORDER BY m.permno, m.date", q)
         @test params_of(c, "crsp.msf AS m") == dr
+        @test occursin("m.permno = n.permno AND m.date BETWEEN n.namedt AND n.nameendt", q)
+        @test occursin("m.permno = d.permno", q)
+        @test occursin("date_trunc('month', d.dlstdt) = date_trunc('month', m.date)", q)
+        hist = import_MSF(c; date_range=dr, variables=["DLSTDT", "dlpdt", "DLAMT", "siccd"])
+        @test hist.dlstdt[2] == Date(2000,2,15)
+        @test hist.dlpdt[2] == Date(2000,2,14) && hist.dlamt[2] == 1.25
+        @test occursin("n.SICCD, d.DLRET, d.DLSTCD, d.DLSTDT, d.DLPDT, d.DLAMT", last(c.queries)[1])
+        build_MSF!(hist; trim_cols=true)
+        @test hist.siccd[1] == 3890 && hist.hsiccd[1] == 3990
+        duplicated = mock_msf()
+        duplicated.tables["crsp.msf"] = vcat(msf_result, msf_result[1:1, :])
+        @test_throws ArgumentError import_MSF(duplicated; date_range=dr)
 
         # defaults: no extra variables, nothing unknown to warn about
         df0 = @test_logs import_MSF(c; date_range = dr)
@@ -132,11 +158,17 @@ end
         # keywords reach build_MSF!: no imputation, no trimming
         df2 = build_MSF(mock_msf(); date_range = dr, missing_delisting_return = nothing)
         @test "dlret" in names(df2)
+        @test df.ret_adj[end] ≈ 1.02 * 0.70 - 1
+        @test df2.ret_adj[end] ≈ 0.02
     end
 
 
     # ------------------------------------------------------------------------------------------
     # CIZ monthly file
+    # Independent expectations for the predicates sent to PostgreSQL.
+    common_predicates = ["SHARETYPE = 'NS'", "SECURITYTYPE = 'EQTY'", "SECURITYSUBTYPE = 'COM'",
+        "USINCFLG = 'Y'", "ISSUERTYPE IN ('ACOR', 'CORP')", "PRIMARYEXCH IN ('N', 'A', 'Q')",
+        "CONDITIONALTYPE = 'RW'", "TRADINGSTATUSFLG = 'A'"]
     ciz_filter_cols = ["sharetype", "securitytype", "securitysubtype", "usincflg", "issuertype",
         "primaryexch", "conditionaltype", "tradingstatusflg"]
     msf_v2 = DataFrame(
@@ -160,7 +192,10 @@ end
         permno = UI(20001, 20002, 20003), secinfostartdt = Union{Missing, Date}[Date("1990-01-01"), Date("1990-01-01"), Date("1990-01-01")],
         secinfoenddt = Union{Missing, Date}[Date("2099-12-31"), Date("2099-12-31"), Date("2099-12-31")],
         naics = Ustr("0", "325412", "511210"), siccd = UI(3990, 2834, 7372), issuernm = Ustr("ACME", "BETA", "GAMMA"))
-    for col in ciz_filter_cols; secinfo[!, col] = Ustr(fill("x", 3)...); end
+    for (col, value) in zip(ciz_filter_cols, ["NS", "EQTY", "COM", "Y", "CORP", "N", "RW", "A"])
+        secinfo[!, col] = Ustr(fill(value, 3)...)
+        msf_v2[!, col] = Ustr(fill(value, 4)...)
+    end
     ciz_schema = Dict(
         "crsp.msf_v2" => names(msf_v2) ∪ ["permco", "mthprevprc"],
         "crsp.stksecurityinfohist" => names(secinfo),
@@ -181,6 +216,13 @@ end
         q = sql_of(c, "FROM crsp.msf_v2")
         @test occursin("SHARETYPE = 'NS'", q) && occursin("ORDER BY PERMNO, MTHCALDT", q)
         @test !occursin("PERMCO", q)
+        @test occursin(join(common_predicates, " AND "), q)
+        empty_msf = import_MSF_v2(c; date_range=(Date(2001,1,1), Date(2001,1,2)),
+            variables=["MTHVOL", "hdrcusip", "IssuerNm"])
+        @test isempty(empty_msf) && names(empty_msf) == names(df)
+        overlap = MockWRDS(copy(c.tables), ciz_schema, c.datecol)
+        overlap.tables["crsp.stksecurityinfohist"] = vcat(secinfo, secinfo[1:1, :])
+        @test_throws ArgumentError import_MSF_v2(overlap; date_range=dr)
         # the stkdelists event on 2000-02 lands on the G month; build_MSF_v2! compounds it
         FinanceRoutines.build_MSF_v2!(df)
         g = subset(df, :mthdelflg => ByRow(isequal("G")))
@@ -221,7 +263,13 @@ end
         @test df.delret[3] ≈ -0.25 && count(!ismissing, df.delret) == 1   # event on its date
         q = sql_of(c, "FROM crsp.stkdlysecuritydata")
         @test occursin("EXISTS", q) && occursin("s.SHARETYPE = 'NS'", q)   # universe filter (#50)
-        @test length(params_of(c, "FROM crsp.stkdlysecuritydata")) == 4
+        @test occursin("s.permno = d.permno", q)
+        @test occursin("d.dlycaldt BETWEEN s.secinfostartdt AND s.secinfoenddt", q)
+        @test occursin(join("s." .* common_predicates, " AND "), q)
+        @test occursin("d.permno >= \$3 AND d.permno <= \$4", q)
+        @test params_of(c, "FROM crsp.stkdlysecuritydata") == (dr_d..., 0, typemax(Int32))
+        @test_logs (:info, r"Downloading daily") match_mode=:any import_DSF_v2(mock_dsf(); date_range=dr_d, logging_level=:info)
+        @test_throws ArgumentError import_DSF_v2(mock_dsf(); logging_level=:bad)
 
         # many small chunks give the same table (#54)
         c2 = mock_dsf()
@@ -278,10 +326,15 @@ end
             c2 = mock_funda()
             df2 = import_Funda(c2; date_range = dr, filter_variables = nothing)
             @test !occursin("CURCD", sql_of(c2, "FROM comp.funda")) && !("curcd" in names(df2))
-            # several filters get consecutive placeholders; unknown filter columns are skipped
+            @test count(q -> occursin("information_schema", q[1]), c2.queries) == 1
+            invalid = mock_funda()
+            @test_throws ArgumentError import_Funda(invalid; filter_variables=Dict(:curdc => "USD"))
+            @test !any(q -> occursin("FROM comp.funda", q[1]), invalid.queries)
+
+            # Exercise both filter bindings, including the NULL exception.
             c3 = mock_funda()
-            @test_logs (:warn, r"NOPE") import_Funda(c3; date_range = dr,
-                filter_variables = Dict(:curcd => "USD", :fyr => 12, :nope => 1))
+            df3 = import_Funda(c3; date_range=dr, filter_variables=Dict(:curcd => "CAD", :fyr => 12))
+            @test df3.gvkey == [2000]
             q3 = sql_of(c3, "FROM comp.funda")
             @test occursin("\$3", q3) && occursin("\$4", q3) && !occursin("\$5", q3) && !occursin("NOPE =", q3)
             @test length(params_of(c3, "FROM comp.funda")) == 4
@@ -337,6 +390,13 @@ end
                 r
             end
             @test isequal(got, expected)
+            if name == :import_DSF_v2
+                @test count(q -> occursin("FROM crsp.stkdlysecuritydata", q[1]), mock.queries) == 3
+            elseif name == :import_MSF_v2
+                @test !occursin("SHARETYPE", sql_of(mock, "FROM crsp.msf_v2"))
+            elseif name == :build_MSF
+                @test got.ret_adj[end] ≈ 0.02
+            end
             @test mock.closed
         end
         FinanceRoutines._funda_columns_cache[] = nothing
@@ -352,7 +412,10 @@ end
         dsf_mock = MockWRDS(Dict("crsp.dsf" => DataFrame(permno = UI(1), date = Union{Missing, Date}[Date("2002-02-01")],
             ret = UF(0.01), prc = UF(1.0), shrout = UF(1.0), vol = UF(1.0))), Dict{String, Vector{String}}(),
             Dict("crsp.dsf" => :date))
-        @test nrow(with_mock_connector(_ -> import_DSF(; user = "u", password = "p", date_range = dr_d), dsf_mock)) == 1
+        dsf = @test_logs (:info, r"daily stock file") with_mock_connector(dsf_mock) do _
+            import_DSF(; user="u", password="p", date_range=dr_d, logging_level=:info)
+        end
+        @test nrow(dsf) == 1
         @test dsf_mock.closed
 
         # an unknown keyword is an error, not silently dropped (the bug class of #41)

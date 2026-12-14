@@ -50,8 +50,8 @@ identifiers, enabling cross-database research between CRSP and Compustat dataset
 3. Parses GVKEY from string to integer format
 4. Converts link descriptors to String3 type for efficiency
 5. Filters to keep only primary links:
-   - Link types: "LU" (US companies), "LC" (Canadian), "LS" (ADRs)
-   - Link primary: "P" (Primary) or "C" (Primary after CUSIP link)
+   - Link types: "LU" (unresearched CUSIP), "LC" (researched standard), "LS" (security-specific)
+   - Link primary: "P" (Compustat primary) or "C" (CRSP primary)
 6. Sets missing end dates to today's date (assuming link is still active)
 7. Renames `:lpermno` to `:permno` for consistency
 
@@ -118,7 +118,7 @@ end
 Add the CRSP `:permno` to Compustat fundamentals, using the link that is valid on each `:datadate`.
 
 The match is on `:gvkey`, with the date inside the link's `[linkdt, linkenddt]` window.
-Every column of `df_funda` is kept.
+Every column of `df_funda` is kept. Rows with missing observation dates are unmatched.
 
 # Arguments
 - `df_linktable::DataFrame`: CRSP/Compustat link table, as returned by [`import_ccm_link`](@ref).
@@ -164,7 +164,7 @@ end
 Add the Compustat `:gvkey` to CRSP stock data, using the link that is valid on each date.
 
 The match is on `:permno`, with the date inside the link's `[linkdt, linkenddt]` window.
-Every column of `df_msf` is kept.
+Every column of `df_msf` is kept. Rows with missing observation dates are unmatched.
 
 # Arguments
 - `df_linktable::DataFrame`: CRSP/Compustat link table, as returned by [`import_ccm_link`](@ref).
@@ -239,15 +239,32 @@ function _add_link_identifier(df_linktable::DataFrame, df::DataFrame;
     isempty(clash) ||
         throw(ArgumentError("link_variables already present in $data_name: $(clash)"))
 
-    df_link = select(df_linktable, unique(vcat([key, new_id, :linkdt, :linkenddt], link_variables)))
-    df_link = filter(new_id => !ismissing, df_link)
+    # Missing dates cannot satisfy an interval predicate. Set them aside so the
+    # temporal join only compares known dates, then retain unmatched rows if requested.
+    undated = nothing
+    if any(ismissing, df[!, date_col])
+        mask = ismissing.(df[!, date_col])
+        keep_unmatched && (undated = df[mask, :])
+        df = df[.!mask, :]
+    end
 
-    join_fn = keep_unmatched ? FlexiJoins.leftjoin : FlexiJoins.innerjoin
-    df_linked = join_fn((df, df_link),
-        by_key(key) & by_pred(date_col, ∈, x -> x.linkdt..x.linkenddt))
+    if isempty(df)
+        out = copy(df)
+        for col in unique(vcat(new_id, link_variables))
+            out[!, col] = similar(df_linktable[!, col], 0)
+        end
+    else
+        df_link = select(df_linktable, unique(vcat([key, new_id, :linkdt, :linkenddt], link_variables)))
+        df_link = filter(new_id => !ismissing, df_link)
 
-    # the right-hand `key` comes back as `key_1`; keep the data columns, then the new identifier
-    return select!(df_linked, unique(vcat(data_cols, new_id, link_variables)))
+        join_fn = keep_unmatched ? FlexiJoins.leftjoin : FlexiJoins.innerjoin
+        df_linked = join_fn((df, df_link),
+            by_key(key) & by_pred(date_col, ∈, x -> x.linkdt..x.linkenddt))
+
+        # Drop the duplicate right-hand key and keep only requested link variables.
+        out = select!(df_linked, unique(vcat(data_cols, new_id, link_variables)))
+    end
+    return isnothing(undated) ? out : vcat(out, undated; cols=:union)
 end
 # --------------------------------------------------------------------------------------------------
 
@@ -285,7 +302,7 @@ function link_MSF(df_linktable::DataFrame, df_msf::DataFrame;
     # old behavior silently ignored names that were not link-table columns
     link_variables = intersect(setdiff(variables, propertynames(df_msf)), propertynames(df_linktable))
     df_msf_linked = add_gvkey_to_msf(df_linktable, df_msf; link_variables=link_variables)
-    transform!(df_msf_linked, :date => ByRow(year) => :datey)
+    transform!(df_msf_linked, :date => ByRow(passmissing(year)) => :datey)
     return df_msf_linked
 end
 # --------------------------------------------------------------------------------------------------

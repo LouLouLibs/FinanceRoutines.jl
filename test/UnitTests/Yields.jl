@@ -568,23 +568,60 @@
         y = @test_logs (:warn, r"Brent failed") FinanceRoutines.bond_yield(450.0, 1000, 0.05, 1.0, 2)
         @test y ≈ FinanceRoutines.bond_yield(450.0, 1000, 0.05, 1.0, 2; bracket = (0.5, 2.0)) atol = 1e-8
         # Excel: one coupon left, settlement on a coupon date: YIELD = (1 + c/f - P/100) / (P/100) * f
-        y = @test_logs (:warn, r"Brent failed") FinanceRoutines.bond_yield_excel(s, m, 0.05, 20.0, 100.0)
+        y = FinanceRoutines.bond_yield_excel(s, m, 0.05, 20.0, 100.0)
         @test y ≈ (1.025 - 0.20) / 0.20 * 2 atol = 1e-8
     end
 
 end  # @testset "GSW Extended Test Suite"
 
+@testset "Maturity and coupon boundaries" begin
+    import Dates: Date
+    p0, p1 = GSWParameters(5, 0, 0, 0, 1, 1), GSWParameters(8, 0, 0, 0, 1, 1)
+    @test gsw_return(1, p1, p0; holding_period=1) ≈ 0.05
+    @test gsw_return(1, p1, p0; holding_period=1, return_type=:arithmetic) ≈ expm1(0.05)
+    @test gsw_excess_return(1, p1, p0; risk_free_maturity=1, holding_period=1) ≈ 0 atol=1e-14
+    @test gsw_return(1, p1, p0; holding_period=0.9995) ≈ 0.05 - 0.0005*0.08
+    @test_throws ArgumentError gsw_return(1, p1, p0; holding_period=1.1)
+    @test gsw_yield(1, 5, 0, 0, missing, 1, missing) == 5
+    @test_throws ArgumentError gsw_yield(1, 5, 0, 0, 0, 0, 1)
+    @test_throws ArgumentError gsw_yield(1, 5, 0, 0, 0, 1, -1)
+    s, m = Date(2025, 1, 30), Date(2025, 1, 31)
+    df = DataFrame(date=Union{Missing,Date}[s,m], BETA0=5., BETA1=0., BETA2=0.,
+                   BETA3=0., TAU1=1., TAU2=1.)
+    @test FinanceRoutines.add_returns!(df, 1).ret_1y_daily[2] ≈ 0.05/365.25
+    @test FinanceRoutines.add_excess_returns!(df, 1).excess_ret_1y_daily[2] ≈ 0 atol=1e-14
+    @test ismissing(FinanceRoutines.add_returns!(df, 0.001)[2, "ret_0.001y_daily"])
+    df.date[1] = missing
+    @test_throws ArgumentError FinanceRoutines.add_returns!(df, 1)
+    excel = FinanceRoutines.bond_yield_excel
+    for basis in (0, 4)
+        @test_throws ArgumentError excel(s, m, 0.05, 100., 100.; basis=basis)
+    end
+    @test excel(s, m, 0., 100., 100.; basis=Int32(1)) == 0
+    @test_throws ArgumentError excel(s, m, -0.01, 100., 100.; basis=1)
+    @test FinanceRoutines.bond_yield(100., 100., -0.01, 1., 2) ≈ -0.01
+end
 
-
-
-
-
-
-
-
-
-
-
-
-
-
+@testset "GSW raw rows and daily gaps" begin
+    import Dates: Date
+    raw = (BETA0=-999., BETA1=0., BETA2=0., BETA3=0., TAU1=1., TAU2=1.)
+    @test ismissing(GSWParameters(raw))
+    @test ismissing(GSWParameters(DataFrame([raw])[1, :]))
+    optional = merge(raw, (BETA0=5., BETA3="-999", TAU2=-999.))
+    @test FinanceRoutines.is_three_factor_model(GSWParameters(optional))
+    @test gsw_yield(1, GSWParameters(optional)) == 5
+    dates = [Date(2020,1,1), Date(2020,1,8), Date(2020,1,15), Date(2020,1,16),
+             Date(2020,9,1), Date(2020,9,2)]
+    df = DataFrame(date=dates, BETA0=[5.,5.,-999.,5.,5.,5.], BETA1=0., BETA2=0.,
+                   BETA3=0., TAU1=1., TAU2=1.)
+    FinanceRoutines.add_yields!(df, 5)
+    @test ismissing(df.yield_5y[3])
+    FinanceRoutines.add_returns!(df, 5)
+    FinanceRoutines.add_excess_returns!(df, 5)
+    # Seven days are allowed. The flagged row makes the next gap eight days.
+    for values in (df.ret_5y_daily, df.excess_ret_5y_daily)
+        @test ismissing.(values) == [true, false, true, true, true, false]
+    end
+    @test df.ret_5y_daily[2] ≈ 0.05 * 7 / 365.25
+    @test df.ret_5y_daily[end] ≈ 0.05 / 365.25
+end

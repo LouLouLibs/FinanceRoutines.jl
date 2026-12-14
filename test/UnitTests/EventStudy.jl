@@ -77,7 +77,7 @@
         @test ismissing(result.car[1])
         @test result.n_obs[1] == 0
 
-        # Event too early (no estimation window)
+        # Event too early for the complete event window
         events_early = DataFrame(permno=[1], event_date=[trading_days[5]])
         result = event_study(events_early, df_ret)
         @test ismissing(result.car[1])
@@ -125,4 +125,35 @@
         @test res.bhar[1] ≈ prod(1 .+ r[w]) - (1 + mu)^5
     end
 
+end
+
+@testset "Event windows and identification" begin
+    ev = DataFrame(permno=1, event_date=31)
+    rets = DataFrame(permno=1, date=1:31, ret=0.1, mkt=0.01)
+    one = rets[31:31, :]
+    result = event_study(ev, one; event_window=(0, 0))
+    @test result.car[1] ≈ 0.09
+    @test result.bhar[1] ≈ 0.09
+    @test result.n_obs == [1]
+    @test ismissing(event_study(ev, one; event_window=(0, 0), model=:mean_adjusted).car[1])
+    constant = event_study(ev, rets; model=:market_model, estimation_window=(-30, -1), event_window=(0, 0))
+    @test ismissing(constant.car[1]) && ismissing(constant.bhar[1]) && constant.n_obs == [0]
+    allowmissing!(rets, :date)
+    rets.date[end] = missing
+    @test event_study(ev, rets; event_window=(0, 0), estimation_window=(-30, -1)).n_obs == [0]
+    car, bhar, n = FinanceRoutines._car_bhar(Float32[0.01], Float32[0.01000001])
+    @test n == 1 && car != 0 && car ≈ bhar
+end
+
+@testset "One return per ID and date" begin
+    ev = DataFrame(permno=1, event_date=2)
+    rets = DataFrame(permno=[1, 1, 2, 1], date=[1, 2, 2, 3], ret=[0., .1, .9, .2], mkt=0.)
+    result = event_study(ev, rets; event_window=(0, 1))
+    @test result.car[1] ≈ .30
+    @test result.bhar[1] ≈ .32
+    # A duplicate from an earlier join must never displace day 3.
+    dup = vcat(rets, rets[2:2, :])
+    @test_throws ArgumentError event_study(ev, dup; event_window=(0, 1))
+    dup.ret[end] = -0.5
+    @test_throws ArgumentError event_study(ev, dup; event_window=(0, 1))
 end

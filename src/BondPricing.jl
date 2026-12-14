@@ -6,9 +6,7 @@
 Calculate the yield to maturity of a bond using Excel-compatible YIELD function interface.
 
 This function provides an Excel-compatible API for calculating bond yield to maturity,
-matching the behavior and parameter conventions of Excel's `YIELD()` function. It
-internally converts the date-based inputs to the time-to-maturity format required
-by the underlying `bond_yield()` function.
+matching the behavior and parameter conventions of Excel's `YIELD()` function. Coupon rates must be nonnegative. Negative yields are supported.
 
 # Arguments
 - `settlement::Date`: Settlement date of the bond (when the bond is purchased)
@@ -93,6 +91,7 @@ function bond_yield_excel(
     frequency in (1, 2, 4) || throw(ArgumentError("frequency must be 1, 2 or 4, got $frequency"))
     basis in 0:4 || throw(ArgumentError("basis must be 0, 1, 2, 3 or 4, got $basis"))
     price > 0 || throw(ArgumentError("price must be positive, got $price"))
+    rate >= 0 || throw(ArgumentError("Excel YIELD requires a nonnegative coupon rate"))
     redemption > 0 || throw(ArgumentError("redemption must be positive, got $redemption"))
 
     # Coupon dates count back from maturity in whole periods. When maturity is the last day of its
@@ -114,6 +113,14 @@ function bond_yield_excel(
     E = basis == 1 ? Dates.value(next_coupon - prev_coupon) :          # days in coupon period
         basis == 3 ? 365 / frequency : 360 / frequency
     DSC = basis in (0, 4) ? E - A : Dates.value(next_coupon - settlement)  # days to next coupon
+
+    if N == 1
+        # The final coupon uses simple interest. Zero day count leaves yield unidentified.
+        DSC > 0 || throw(ArgumentError("No discount days remain under basis $basis"))
+        coupon = 100 * rate / frequency
+        dirty = price + coupon * A / E
+        return (redemption + coupon - dirty) / dirty * frequency * E / DSC
+    end
 
     price_diff = _excel_price_function(rate, price, redemption, frequency, N, A, E, DSC)
 
@@ -137,10 +144,6 @@ function _excel_price_function(rate, price, redemption, frequency, N, A, E, DSC)
     return function (y)
         dr = y / frequency
         dr <= -1 && return Inf
-        if N == 1
-            # one coupon left: Excel prices the final period with simple interest
-            return (redemption + coupon) / (1 + α * dr) - coupon * A / E - price
-        end
         pv = redemption / (1 + dr)^(N - 1 + α)
         for k in 0:(N - 1)
             pv += coupon / (1 + dr)^(k + α)
@@ -151,7 +154,7 @@ end
 
 """
     bond_yield(price, face_value, coupon_rate, years_to_maturity, frequency; 
-               method=:brent, bracket=(0.001, 1.0)) -> Float64
+               method=:brent, bracket=(-0.5, 1.0)) -> Float64
 
 Calculate the yield to maturity (YTM) of a bond given its market price and characteristics.
 
@@ -279,7 +282,7 @@ Used internally for bond yield calculations.
 - `basis=3`: Actual/365
 - `basis=4`: European 30/360
 """
-function _day_count_days(d1::Date, d2::Date, basis::Int)
+function _day_count_days(d1::Date, d2::Date, basis::Integer)
     if basis == 0  # 30/360 US (NASD), with the end-of-February rules Excel's coupon functions use
         day1, mon1, yr1 = Dates.day(d1), Dates.month(d1), Dates.year(d1)
         day2, mon2, yr2 = Dates.day(d2), Dates.month(d2), Dates.year(d2)

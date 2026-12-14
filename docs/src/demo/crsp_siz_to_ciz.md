@@ -16,7 +16,7 @@ These tables are available from the WRDS postgres server
 
 ```julia
 using FinanceRoutines
-using DataPipes, DataFrames, DataFramesMeta
+using DataPipes, DataFrames, DataFramesMeta, Dates
 import LibPQ: LibPQ.execute, LibPQ.Connection # to connect directly to the server
 import Tables: columntable
 
@@ -25,16 +25,21 @@ see(df) = show(df, allcols=true, allrows=true, truncate=0) # to view df without 
 ```
 
 ```julia
-const get_postgres_table = FinanceRoutines._get_postgres_table
-# main table for converting columns
-siz_to_ciz = get_postgres_table("crsp", "metasiztociz"; wrds_conn=wrds_conn) |> DataFrame 
-# flag information
-flag_info = get_postgres_table("crsp", "metaFlagInfo"; wrds_conn=wrds_conn) |> DataFrame 
-flag_coverage = get_postgres_table("crsp", "metaFlagCoverage"; wrds_conn=wrds_conn) |> DataFrame 
-item_info = get_postgres_table("crsp", "metaItemInfo"; wrds_conn=wrds_conn) |> DataFrame 
+function read_crsp(conn, sql)
+    result = execute(conn, sql)
+    try
+        return DataFrame(columntable(result))
+    finally
+        close(result)
+    end
+end
 
-stock_names = get_postgres_table("crsp", "stocknames"; wrds_conn=wrds_conn) |> DataFrame 
-stock_info_hist = get_postgres_table("crsp", "StkSecurityInfoHist"; wrds_conn=wrds_conn) |> DataFrame 
+siz_to_ciz = read_crsp(wrds_conn, "SELECT * FROM crsp.metasiztociz")
+flag_info = read_crsp(wrds_conn, "SELECT * FROM crsp.metaflaginfo")
+flag_coverage = read_crsp(wrds_conn, "SELECT * FROM crsp.metaflagcoverage")
+item_info = read_crsp(wrds_conn, "SELECT * FROM crsp.metaiteminfo")
+stock_names = read_crsp(wrds_conn, "SELECT * FROM crsp.stocknames")
+stock_info_hist = read_crsp(wrds_conn, "SELECT * FROM crsp.stksecurityinfohist")
 ```
 
 ## Datasets
@@ -201,23 +206,24 @@ formats store, name, and *define* the delisting return differently.
 | Monthly table | `crsp.msf` | `crsp.msf_v2` |
 | Delisting data | separate `crsp.msedelist` | folded into the main series, plus `crsp.stkdelists` |
 | Delisting return field | `dlret` | `delret` |
-| **What that field means** | **return from the last price in `ret` to the delisting value** | **within-month event return** |
-| Return in the delisting month | `ret` often missing | `mthret` always present |
+| **What that field means** | delisting return or partial-month trading return | **within-month event return** |
+| Return in the delisting month | `ret` often missing | `mthret` can be missing |
 | How to combine | compound: `(1 + coalesce(ret, 0)) * (1 + dlret) - 1` | already combined for `A`/`P`; compound for `G` |
 | Delisting code | one numeric `dlstcd` (100-591) | `delactiontype`, `delreasontype`, `delstatustype`, `delpaymenttype` |
 | Completeness flags | none | `mthdelflg`, `mthretflg` |
 | Return methodology | month-to-month, dividends reinvested at month end | compounded daily, dividends reinvested at ex-date |
 | Package entry point | `import_MSF` + `build_MSF!` → `ret_adj` | `import_MSF_v2` + `build_MSF_v2!` → `mthret_adj` |
 
-The field-meaning row is the trap. Because CIZ `delret` is an event return, it **compounds** with
-`mthret` rather than replacing it. Checked against CRSP on months where the delisting return *is*
-included, the compounded value reproduces `mthret` exactly for 98.7% of `A` months and 99.1% of `P`
-months, against 4.8% and 8.4% for replacement.
+In CIZ, leave `A` and `P` months alone because CRSP has included the event return.
+For `G` months, `build_MSF_v2!` compounds the known event return into `mthret`.
+That valuation can arrive after month-end.
 
-SIZ `dlret` also compounds: it starts where `ret` ends. When the stock traded during the delisting
-month, `ret` runs to the last trade and `dlret` from there to the delisting value; when it did not,
-`ret` is missing and `dlret` covers the whole month, so compounding with `coalesce(ret, 0)` gives
-`dlret` itself. On 2000-2001, compounded SIZ returns reproduce the CIZ `mthret_adj` on 188 of 212
+In SIZ, `build_MSF!` compounds reported `dlret` with `ret`, treating missing `ret`
+as zero. Monthly `dlret` can itself be a partial-month trading return. To check for
+this case, request `variables=["dlstdt", "dlpdt", "dlamt"]` and inspect nonzero
+`dlamt` with `dlpdt <= dlstdt`. See the [CRSP data descriptions, p. 32](https://wrds-www.wharton.upenn.edu/documents/396/CRSP_US_Stock_Indices_Data_Descriptions.pdf#page=32).
+
+On 2000-2001, compounded SIZ returns reproduce the CIZ `mthret_adj` on 188 of 212
 delisting months, against 6 for replacing `ret` with `dlret` (the convention `build_MSF!` used
 before v0.6).
 
@@ -230,8 +236,8 @@ before v0.6).
 | SIZ daily delisting return | `crsp.dsedelist.dlret` | -0.600000 |
 | CIZ monthly return | `crsp.msf_v2.mthret` | -0.996768 |
 
-Lehman did not trade in September in the monthly file (`ret` is missing), so the SIZ *monthly*
-`dlret` covers the whole month and agrees with the CIZ `mthret`.
+With `ret` missing, the package uses SIZ monthly `dlret` alone. In this example it
+agrees with CIZ `mthret`. A missing monthly return does not establish whether the stock traded.
 The SIZ *daily* `dlret` is the event return, which is what CIZ `delret` corresponds to. Across all
 matched months, SIZ `msedelist.dlret` matches CIZ `mthret` 85.5% (`A`) and 94.0% (`P`) of the time,
 but matches CIZ `stkdelists.delret` only 25.4% of the time. They are different quantities.

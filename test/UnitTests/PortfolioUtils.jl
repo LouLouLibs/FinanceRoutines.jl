@@ -73,3 +73,11 @@ end
     @test_logs FinanceRoutines._validate_date_range((FinanceRoutines.COMPUSTAT_START, today());
         earliest=FinanceRoutines.COMPUSTAT_START)
 end
+
+@testset "Return arithmetic and invalid observations" begin
+    df = DataFrame(date=1, ret=Int32[2], w=Int32[1_500_000_000])
+    @test calculate_portfolio_returns(df, :ret, :date; weight_col=:w).port_ret == [2.0]
+    df = DataFrame(date=[1, 1, 2], ret=[0.1, NaN, 0.2], w=[1., 1., Inf])
+    @test isequal(calculate_portfolio_returns(df, :ret, :date; weight_col=:w).port_ret, [0.1, missing])
+    @test calculate_portfolio_returns(df, :ret, :date; weighting=:equal).port_ret ≈ [0.1, 0.2]
+end

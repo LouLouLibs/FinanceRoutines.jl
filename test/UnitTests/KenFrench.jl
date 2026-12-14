@@ -16,7 +16,7 @@
 
         df_FF3_daily = FinanceRoutines.import_FF3(frequency=:daily);
         @test names(df_FF3_daily) == ["date", "mktrf", "smb", "hml",  "rf"]
-        @test nrow(df_FF3_daily) >= 25_900 & nrow(df_FF3_daily) <= 26_500
+        @test 25_900 <= nrow(df_FF3_daily) <= 26_500
     
 
 

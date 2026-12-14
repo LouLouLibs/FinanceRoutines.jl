@@ -80,3 +80,37 @@ import Dates: Date, Month, today
     end
 
 end
+
+@testset "Offline factor parsing" begin
+    daily = FinanceRoutines._parse_ff_daily(IOBuffer("20200103, -99.99, -999, -999.00, 0.02\n");
+        col_names=[:date, :mktrf, :smb, :hml, :rf])
+    @test all(ismissing, [daily.mktrf[1], daily.smb[1], daily.hml[1]])
+    @test daily.rf == [0.02]
+    files = "192701, -99.99\nAnnual Factors\n  1927, -999\n"
+    @test ismissing(FinanceRoutines._parse_ff_monthly(IOBuffer(files); col_names=[:datem, :mom]).mom[1])
+    @test ismissing(FinanceRoutines._parse_ff_annual(IOBuffer(files); col_names=[:datey, :mom]).mom[1])
+end
+
+# Exercise the LibPQ adapter without a server or a real LibPQ.Connection.
+mutable struct OfflineResult
+    closed::Bool
+    fail::Bool
+end
+Base.close(r::OfflineResult) = (r.closed = true)
+FinanceRoutines.columntable(r::OfflineResult) = r.fail ? error("parse failed") : (ret=[0.1],)
+struct OfflineQuery <: FinanceRoutines.AbstractWRDSConnection
+    result::OfflineResult
+end
+function FinanceRoutines.execute(c::OfflineQuery, query, args...; type_map)
+    @test type_map[:numeric] === Float64
+    @test args == () || args == ((1,),)
+    return c.result
+end
+@testset "Query cleanup and NUMERIC type map" begin
+    c = OfflineQuery(OfflineResult(false, false))
+    @test FinanceRoutines._wrds_dataframe(c, "SELECT ret").ret == [0.1]
+    @test c.result.closed
+    c = OfflineQuery(OfflineResult(false, true))
+    @test_throws ErrorException FinanceRoutines._wrds_dataframe(c, "SELECT ret WHERE id = \$1", (1,))
+    @test c.result.closed
+end

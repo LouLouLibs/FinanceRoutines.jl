@@ -144,3 +144,13 @@ const _MD   = FinanceRoutines.MonthlyDate
     end
 
 end
+
+@testset "Market cap widens integer inputs before arithmetic" begin
+    df = DataFrame(permno=1, datem=[_MD(2023,1), _MD(2023,2)], shrout=Int32[5_000_000, 1],
+        prc=Int32[-500, typemin(Int32)], ret=[0.0, 0.02], dlstcd=missing, dlret=missing)
+    build_MSF!(df)
+    @test df.mktcap == [2_500_000_000, 2_147_483_648]
+    @test df.l1m_mktcap[2] == 2_500_000_000
+    vw = calculate_portfolio_returns(df, :ret, :datem; weight_col=:l1m_mktcap)
+    @test vw.port_ret[2] ≈ 0.02
+end
