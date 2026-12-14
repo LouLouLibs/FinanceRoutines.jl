@@ -95,6 +95,67 @@
     @test all(isapprox.(skipmissing(β_linalg), skipmissing(β_lm), atol=1E-10))
 
 
+# -- incremental :linalg matches a per-window QR fit (issue #53)
+    import LinearAlgebra: qr
+    function betas_per_window_qr(X, y; window=60, min_data=size(X, 2))
+        n, p = size(X)
+        res = Array{Union{Missing, Float64}}(missing, (n, p))
+        for i in window:n
+            rows = [t for t in i-window+1:i if !ismissing(y[t]) && !any(ismissing, X[t, :])]
+            length(rows) < min_data && continue
+            res[i, :] = qr(Matrix{Float64}(X[rows, :])) \ Vector{Float64}(y[rows])
+        end
+        return res
+    end
+    max_abs_diff(a, b) = maximum(abs.(coalesce.(a, 0.0) .- coalesce.(b, 0.0)))
+    # largest row-wise error relative to the size of the reference coefficients
+    max_rel_diff(a, b) = maximum(
+        maximum(abs.(a[i, :] .- b[i, :])) / maximum(abs.(b[i, :]))
+        for i in axes(b, 1) if !any(ismissing, b[i, :]))
+
+    # long series: many add/remove steps and periodic rebuilds of X'X
+    n_long = 3_000
+    X_long = Matrix{Union{Missing, Float64}}([ones(n_long) randn(n_long, 3)])
+    y_long = Vector{Union{Missing, Float64}}(X_long * [0.01, 0.8, -0.3, 0.2] .+ 0.05 .* randn(n_long))
+    y_long[1:7:end] .= missing
+    X_long[3:11:end, 3] .= missing
+    # 4-row windows with 4 regressors are exactly identified and can be badly conditioned
+    # (cond(X) ~ 1e3): the normal equations then lose a few digits relative to QR
+    for (w, md, rtol) in [(60, nothing, 1e-12), (60, 45, 1e-12), (24, 10, 1e-12), (4, 4, 1e-9)]
+        β_new = calculate_rolling_betas(X_long, y_long; window=w, min_data=md)
+        β_ref = betas_per_window_qr(X_long, y_long; window=w, min_data=something(md, 4))
+        @test isequal(ismissing.(β_new), ismissing.(β_ref))
+        @test max_rel_diff(β_new, β_ref) < rtol
+    end
+
+    # regressors on a large scale (e.g. returns in percent)
+    X_pct = [ones(500) 100 .* randn(500, 2)]
+    y_pct = X_pct * [0.5, 0.01, -0.02] .+ randn(500)
+    @test max_abs_diff(calculate_rolling_betas(X_pct, y_pct), betas_per_window_qr(X_pct, y_pct)) < 1e-12
+
+    # perfectly collinear windows fall back to QR on the window, as before
+    x_c = randn(200)
+    X_c = [ones(200) x_c [t <= 100 ? x_c[t] : randn() for t in 1:200]]
+    y_c = X_c[:, 1:2] * [0.1, 0.5] .+ 0.01 .* randn(200)
+    β_c = calculate_rolling_betas(X_c, y_c)
+    β_c_ref = betas_per_window_qr(X_c, y_c)
+    @test isequal(β_c[60:100, :], β_c_ref[60:100, :])
+    @test max_abs_diff(β_c[160:end, :], β_c_ref[160:end, :]) < 1e-10
+
+    # windows with too few complete rows stay missing
+    y_sparse = Vector{Union{Missing, Float64}}(y_pct)
+    y_sparse[100:200] .= missing
+    β_sparse = calculate_rolling_betas(X_pct, y_sparse; window=60, min_data=30)
+    # window t-59:t keeps 159-t complete rows before row 100 and t-200 after row 200
+    @test !any(ismissing, β_sparse[129, :])
+    @test all(ismissing, β_sparse[130:229, :])
+    @test !any(ismissing, β_sparse[230, :])
+
+    @test_throws DimensionMismatch calculate_rolling_betas(X_pct, y_pct[1:end-1])
+    @test_throws ArgumentError calculate_rolling_betas(X_pct, y_pct; method=:qr)
+    @test_throws ArgumentError calculate_rolling_betas(X_pct, y_pct; min_data=2)
+
+
 end
 
 

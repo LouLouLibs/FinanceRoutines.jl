@@ -114,8 +114,9 @@ import Statistics: median, mean
         [(x-> mean(skipmissing(x))) (x-> median(skipmissing(x)))] .=>
         [:bMKT_mean :bMKT_median])
 ```
-Go make some coffee ... this takes a little while (~ 15mn on M2max macbook pro). 
-I don't think my method is super efficient 
+The default `method=:linalg` updates `X'X` and `X'y` as the window moves, so the whole monthly
+CRSP panel runs in seconds. `method=:lm` refits `GLM.lm` on every window and is much slower; it is
+kept as a reference.
 
 
 
