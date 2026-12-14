@@ -34,7 +34,8 @@ function calculate_rolling_betas(X, y;
             X_non_missing = @view X_window[non_missing, :]
             y_non_missing = @view y_window[non_missing]
 
-            res[i, :] = qr(X_non_missing) \ y_non_missing
+            # disallowmissing: LinearAlgebra (Julia ≥ 1.15) rejects a Union{Missing,Float64} rhs in `\`
+            res[i, :] = qr(disallowmissing(X_non_missing)) \ disallowmissing(y_non_missing)
         end
     elseif method == :lm
         for i in window:n

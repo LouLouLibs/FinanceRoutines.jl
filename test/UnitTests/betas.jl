@@ -84,6 +84,16 @@
         atol = 1E-10)
 
 
+# -- :linalg and :lm agree when inputs carry missing values (Union{Missing,Float64} eltypes)
+    X_m = Matrix{Union{Missing, Float64}}([ones(120) randn(120, 2)])
+    y_m = Vector{Union{Missing, Float64}}(X_m * [0.1, 0.8, -0.3] .+ 0.01 .* randn(120))
+    y_m[[5, 40, 77]] .= missing
+    X_m[[12, 90], 2] .= missing
+    β_linalg = calculate_rolling_betas(X_m, y_m; window=60, method=:linalg)
+    β_lm     = calculate_rolling_betas(X_m, y_m; window=60, method=:lm)
+    @test count(!ismissing, β_linalg) == 61 * 3
+    @test all(isapprox.(skipmissing(β_linalg), skipmissing(β_lm), atol=1E-10))
+
 
 end
 
