@@ -135,6 +135,13 @@ FinanceRoutines.add_returns!(df, 5.0, frequency=:monthly, return_type=:arithmeti
 FinanceRoutines.add_excess_returns!(df, 10.0, risk_free_maturity=0.25)
 ```
 
+Each return runs from a lag observation to the row's date. The lag is the earlier row closest to
+one period before: the previous trading day for `:daily` (Monday starts from Friday, holidays are
+skipped), about one month earlier for `:monthly`, about one year earlier for `:annual`. So
+`:monthly` on month-end rows gives month-end to month-end returns, and on daily rows it gives
+rolling one-month returns. The bond ages by the actual time between the two dates. Prices use
+continuous compounding, `P = exp(-y t)`, matching the GSW zero yields.
+
 ### Column Names
 
 The package creates standardized column names:
