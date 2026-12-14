@@ -19,7 +19,8 @@ Calculate portfolio returns from individual stock returns.
 
 # Keywords
 - `weighting::Symbol=:value`: `:equal` for equal-weighted, `:value` for value-weighted
-- `weight_col::Union{Nothing,Symbol}=nothing`: Column for weights (required if `weighting=:value`)
+- `weight_col::Union{Nothing,Symbol}=nothing`: Column for weights (required if `weighting=:value`).
+  Use a value known at the start of the period, e.g. the lagged market cap, to avoid look-ahead.
 - `groups::Union{Nothing,Symbol,Vector{Symbol}}=nothing`: Optional grouping columns (e.g., size quintile)
 
 # Returns
@@ -30,12 +31,13 @@ Calculate portfolio returns from individual stock returns.
 # Equal-weighted portfolio returns
 df_ew = calculate_portfolio_returns(df, :ret, :datem; weighting=:equal)
 
-# Value-weighted by market cap
-df_vw = calculate_portfolio_returns(df, :ret, :datem; weighting=:value, weight_col=:mktcap)
+# Value-weighted by last month's market cap (:l1m_mktcap from build_MSF!, or :mthprevcap from
+# import_MSF_v2). Weighting by same-month market cap would use end-of-month information.
+df_vw = calculate_portfolio_returns(df, :ret, :datem; weighting=:value, weight_col=:l1m_mktcap)
 
 # Value-weighted by group (e.g., size quintile)
 df_grouped = calculate_portfolio_returns(df, :ret, :datem;
-    weighting=:value, weight_col=:mktcap, groups=:size_quintile)
+    weighting=:value, weight_col=:l1m_mktcap, groups=:size_quintile)
 ```
 """
 function calculate_portfolio_returns(df::AbstractDataFrame, ret_col::Symbol, date_col::Symbol;

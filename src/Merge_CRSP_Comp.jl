@@ -120,24 +120,26 @@ end
 
 # --------------------------------------------------------------------------------------------------
 """
-    add_permno_to_funda(df_linktable, df_funda; link_variables=Symbol[], keep_unmatched=false)
+    add_permno_to_funda(df_linktable, df_funda; link_variables=Symbol[], keep_unmatched=false,
+                        date_col=:datadate)
 
 Add the CRSP `:permno` to Compustat fundamentals, using the link that is valid on each `:datadate`.
 
-The match is on `:gvkey`, with `:datadate` inside the link's `[linkdt, linkenddt]` window.
+The match is on `:gvkey`, with the date inside the link's `[linkdt, linkenddt]` window.
 Every column of `df_funda` is kept.
 
 # Arguments
 - `df_linktable::DataFrame`: CRSP/Compustat link table, as returned by [`import_ccm_link`](@ref).
   Needs `:gvkey`, `:permno`, `:linkdt`, `:linkenddt`.
-- `df_funda::DataFrame`: Compustat fundamentals. Needs `:gvkey` and `:datadate`; must not
-  already have a `:permno` column.
+- `df_funda::DataFrame`: Compustat fundamentals. Needs `:gvkey` and a date column (`:datadate`
+  by default); must not already have a `:permno` column.
 
 # Keywords
 - `link_variables::Vector{Symbol}=Symbol[]`: extra link-table columns to carry over,
   e.g. `[:linktype, :linkprim]`.
 - `keep_unmatched::Bool=false`: `false` drops Compustat rows with no valid link;
   `true` keeps them with `permno = missing`.
+- `date_col::Symbol=:datadate`: the date matched against the link window.
 
 # Returns
 `df_funda`'s columns, then `:permno`, then `link_variables`. A row whose `:datadate` falls in
@@ -154,33 +156,38 @@ df = add_permno_to_funda(df_linktable, df_funda; link_variables=[:linktype], kee
 See also: [`add_gvkey_to_msf`](@ref), [`import_ccm_link`](@ref)
 """
 function add_permno_to_funda(df_linktable::DataFrame, df_funda::DataFrame;
-    link_variables::Vector{Symbol}=Symbol[], keep_unmatched::Bool=false)
+    link_variables::Vector{Symbol}=Symbol[], keep_unmatched::Bool=false,
+    date_col::Symbol=:datadate)
 
     return _add_link_identifier(df_linktable, df_funda;
-        key=:gvkey, date_col=:datadate, new_id=:permno, data_name="df_funda",
+        key=:gvkey, date_col=date_col, new_id=:permno, data_name="df_funda",
         link_variables=link_variables, keep_unmatched=keep_unmatched)
 end
 
 
 """
-    add_gvkey_to_msf(df_linktable, df_msf; link_variables=Symbol[], keep_unmatched=true)
+    add_gvkey_to_msf(df_linktable, df_msf; link_variables=Symbol[], keep_unmatched=true,
+                     date_col=nothing)
 
-Add the Compustat `:gvkey` to CRSP monthly stock data, using the link that is valid on each `:date`.
+Add the Compustat `:gvkey` to CRSP stock data, using the link that is valid on each date.
 
-The match is on `:permno`, with `:date` inside the link's `[linkdt, linkenddt]` window.
+The match is on `:permno`, with the date inside the link's `[linkdt, linkenddt]` window.
 Every column of `df_msf` is kept.
 
 # Arguments
 - `df_linktable::DataFrame`: CRSP/Compustat link table, as returned by [`import_ccm_link`](@ref).
   Needs `:permno`, `:gvkey`, `:linkdt`, `:linkenddt`.
-- `df_msf::DataFrame`: CRSP monthly stock data. Needs `:permno` and `:date`; must not
-  already have a `:gvkey` column.
+- `df_msf::DataFrame`: CRSP stock data. Needs `:permno` and a date column; must not already
+  have a `:gvkey` column. Works directly on [`import_MSF`](@ref), [`import_MSF_v2`](@ref)
+  (`:mthcaldt`) and [`import_DSF_v2`](@ref) (`:dlycaldt`) output.
 
 # Keywords
 - `link_variables::Vector{Symbol}=Symbol[]`: extra link-table columns to carry over,
   e.g. `[:linktype, :linkprim]`.
 - `keep_unmatched::Bool=true`: `true` keeps CRSP rows with no valid link, with
   `gvkey = missing`; `false` drops them.
+- `date_col::Union{Nothing,Symbol}=nothing`: the date matched against the link window. By default
+  the first of `:date`, `:mthcaldt`, `:dlycaldt` present in `df_msf`.
 
 # Returns
 `df_msf`'s columns, then `:gvkey`, then `link_variables`. A row whose `:date` falls in several
@@ -189,19 +196,30 @@ link windows appears once per link.
 # Examples
 ```julia
 df_linktable = import_ccm_link(wrds_conn)
-df_msf = add_gvkey_to_msf(df_linktable, df_msf)
-# CRSP/Compustat merged file, matching on fiscal year
-transform!(df_msf, :date => ByRow(year) => :datey)
-df_ccm = innerjoin(df_msf, df_funda, on=[:gvkey, :datey], matchmissing=:notequal)
+df_msf = add_gvkey_to_msf(df_linktable, import_MSF_v2(wrds_conn))   # matches on :mthcaldt
+
+# CRSP/Compustat merged file without look-ahead (Fama-French timing): accounting data for the
+# fiscal year ending in calendar year t is used for returns from July of t+1 to June of t+2
+transform!(df_funda, :datadate => ByRow(d -> year(d) + 1) => :link_year)
+transform!(df_msf, :mthcaldt => ByRow(d -> month(d) >= 7 ? year(d) : year(d) - 1) => :link_year)
+df_ccm = innerjoin(df_msf, df_funda, on=[:gvkey, :link_year], matchmissing=:notequal)
 ```
 
 See also: [`add_permno_to_funda`](@ref), [`import_ccm_link`](@ref)
 """
 function add_gvkey_to_msf(df_linktable::DataFrame, df_msf::DataFrame;
-    link_variables::Vector{Symbol}=Symbol[], keep_unmatched::Bool=true)
+    link_variables::Vector{Symbol}=Symbol[], keep_unmatched::Bool=true,
+    date_col::Union{Nothing,Symbol}=nothing)
+
+    if isnothing(date_col)
+        candidates = intersect([:date, :mthcaldt, :dlycaldt], propertynames(df_msf))
+        isempty(candidates) && throw(ArgumentError(
+            "df_msf has no date column (:date, :mthcaldt or :dlycaldt); pass date_col=..."))
+        date_col = first(candidates)
+    end
 
     return _add_link_identifier(df_linktable, df_msf;
-        key=:permno, date_col=:date, new_id=:gvkey, data_name="df_msf",
+        key=:permno, date_col=date_col, new_id=:gvkey, data_name="df_msf",
         link_variables=link_variables, keep_unmatched=keep_unmatched)
 end
 

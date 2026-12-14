@@ -1,6 +1,7 @@
 @testset verbose=true "CRSP-Compustat link functions (no WRDS)" begin
 
     import Dates: Date
+    import DataFrames: rename
 
     # gvkey 1 → permno 10 until 2009, then permno 11; gvkey 2 → permno 20; gvkey 3 has no link
     df_link = DataFrame(
@@ -64,6 +65,26 @@
         @test isequal(df_lv.linktype, ["LC", "LU", "LC", missing])
 
         @test_throws ArgumentError add_gvkey_to_msf(df_link, transform(df_msf, :permno => :gvkey))
+    end
+
+    @testset "date column keyword (issue #45)" begin
+        df_ref = sortmsf(add_gvkey_to_msf(df_link, df_msf))
+        # CIZ output names its date mthcaldt: detected without renaming
+        df_ciz = rename(df_msf, :date => :mthcaldt)
+        df = sort(add_gvkey_to_msf(df_link, df_ciz), [:permno, :mthcaldt])
+        @test names(df) == ["permno", "mthcaldt", "ret", "gvkey"]
+        @test isequal(df.gvkey, df_ref.gvkey)
+        # daily CIZ (dlycaldt) too, and an explicit column wins
+        df_d = add_gvkey_to_msf(df_link, rename(df_msf, :date => :dlycaldt))
+        @test "dlycaldt" in names(df_d)
+        df_x = sort(add_gvkey_to_msf(df_link, rename(df_msf, :date => :obs_date); date_col=:obs_date),
+            [:permno, :obs_date])
+        @test isequal(df_x.gvkey, df_ref.gvkey)
+        @test_throws ArgumentError add_gvkey_to_msf(df_link, rename(df_msf, :date => :obs_date))
+
+        df_f = sortfunda(add_permno_to_funda(df_link, rename(df_funda, :datadate => :fdate); date_col=:fdate) |>
+            x -> rename(x, :fdate => :datadate))
+        @test df_f.permno == sortfunda(add_permno_to_funda(df_link, df_funda)).permno
     end
 
     @testset "deprecated link_Funda / link_MSF" begin
