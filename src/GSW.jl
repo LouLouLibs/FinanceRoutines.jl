@@ -553,7 +553,7 @@ approaches the instantaneous forward rate the Fed publishes as SVENF (in percent
 - `params::GSWParameters`: GSW parameter struct
 
 # Returns
-- `Float64`: Forward rate as a decimal (e.g. 0.045), unlike `gsw_yield`, which returns percent
+- `Float64`: Forward rate in percent (e.g. 4.5), like `gsw_yield`
 
 # Examples
 ```julia
@@ -581,7 +581,7 @@ approaches the instantaneous forward rate the Fed publishes as SVENF (in percent
 - `β₀, β₁, β₂, β₃, τ₁, τ₂`: GSW parameters
 
 # Returns
-- `Float64`: Forward rate as a decimal (e.g. 0.045), unlike `gsw_yield`, which returns percent
+- `Float64`: Forward rate in percent (e.g. 4.5), like `gsw_yield`
 
 # Examples
 ```julia
@@ -609,11 +609,8 @@ function gsw_forward_rate(maturity₁::Real, maturity₂::Real,
         return missing
     end
     
-    # Continuously compounded forward rate: f = -ln(P₂/P₁) / (T₂ - T₁)
-    # Returned as a decimal (unlike gsw_yield, which returns percent)
-    forward_rate_decimal = -log(p₂ / p₁) / (maturity₂ - maturity₁)
-
-    return Float64(forward_rate_decimal)
+    # Continuously compounded forward rate: f = -ln(P₂/P₁) / (T₂ - T₁), in percent like gsw_yield
+    return Float64(-100 * log(p₂ / p₁) / (maturity₂ - maturity₁))
 end
 
 # ------------------------------------------------------------------------------------------
@@ -898,7 +895,13 @@ Calculate excess return of a bond over the risk-free rate.
 
 # Arguments
 - Same as `gsw_return` (including `holding_period`) plus:
-- `risk_free_maturity::Real`: Maturity for risk-free rate calculation (default: 0.25 for 3-month)
+- `risk_free_maturity::Real`: Maturity of the risk-free yield (default: 0.25 for 3-month)
+
+The risk-free return is known at the start of the period: the `risk_free_maturity` zero yield
+on the previous date, accrued over the holding period, `y_{t-1}(risk_free_maturity) · Δt` (log;
+`exp(·) - 1` for arithmetic returns). GSW fits are less reliable below about one year, so treat
+short `risk_free_maturity` values with care, or subtract your own risk-free series from
+`gsw_return` instead.
 
 # Returns
 - `Float64`: Excess return (bond return - risk-free return)
@@ -916,17 +919,16 @@ function gsw_excess_return(maturity::Real,
                             β₀_t₋₁, β₁_t₋₁, β₂_t₋₁, β₃_t₋₁, τ₁_t₋₁, τ₂_t₋₁,
                             frequency=frequency, return_type=return_type,
                             holding_period=holding_period)
+    ismissing(bond_return) && return missing
 
-    # Calculate risk-free return
-    rf_return = gsw_return(risk_free_maturity, β₀_t, β₁_t, β₂_t, β₃_t, τ₁_t, τ₂_t,
-                          β₀_t₋₁, β₁_t₋₁, β₂_t₋₁, β₃_t₋₁, τ₁_t₋₁, τ₂_t₋₁,
-                          frequency=frequency, return_type=return_type,
-                          holding_period=holding_period)
+    # Risk-free return: known at the start of the period, i.e. the `risk_free_maturity` zero yield
+    # on the previous date accrued over the holding period (continuous compounding)
+    rf_yield = gsw_yield(risk_free_maturity, β₀_t₋₁, β₁_t₋₁, β₂_t₋₁, β₃_t₋₁, τ₁_t₋₁, τ₂_t₋₁)
+    ismissing(rf_yield) && return missing
+    Δt = something(holding_period, frequency == :daily ? 1/360 : frequency == :monthly ? 1/12 : 1.0)
+    rf_log = rf_yield / 100 * Δt
+    rf_return = return_type == :log ? rf_log : expm1(rf_log)
 
-    if ismissing(bond_return) || ismissing(rf_return)
-        return missing
-    end
-    
     return bond_return - rf_return
 end
 # --------------------------------------------------------------------------------------------------
@@ -1220,7 +1222,9 @@ Add excess return calculations (bond return - risk-free return) to DataFrame.
 
 # Arguments  
 - Same as `add_returns!` plus:
-- `risk_free_maturity::Real`: Maturity for risk-free rate (default: 0.25 for 3-month)
+- `risk_free_maturity::Real`: Maturity of the risk-free yield (default: 0.25 for 3-month). The
+  risk-free return is that yield on the lag date accrued over the holding period (see
+  [`gsw_excess_return`](@ref))
 
 # Returns
 - `DataFrame`: Modified DataFrame with excess return column named `excess_ret_Xy_frequency`
