@@ -519,17 +519,10 @@ function gsw_price(maturity::Real, β₀::Real, β₁::Real, β₂::Real, β₃:
         throw(ArgumentError("Face value must be positive, got $face_value"))
     end
     
-    # Handle any missing values
-    if any(ismissing, [β₀, β₁, β₂, β₃, τ₁, τ₂, maturity, face_value])
-        return missing
-    end
     
     # Get yield in percentage terms
     yield_percent = gsw_yield(maturity, β₀, β₁, β₂, β₃, τ₁, τ₂)
     
-    if ismissing(yield_percent)
-        return missing
-    end
     
     # GSW zero yields (SVENY) are continuously compounded: P = F * exp(-y * t)
     price = face_value * exp(-yield_percent / 100.0 * maturity)
@@ -596,18 +589,11 @@ function gsw_forward_rate(maturity₁::Real, maturity₂::Real,
         throw(ArgumentError("Must have 0 < maturity₁ < maturity₂, got maturity₁=$maturity₁, maturity₂=$maturity₂"))
     end
     
-    # Handle missing values
-    if any(ismissing, [β₀, β₁, β₂, β₃, τ₁, τ₂, maturity₁, maturity₂])
-        return missing
-    end
     
     # Get prices at both maturities
     p₁ = gsw_price(maturity₁, β₀, β₁, β₂, β₃, τ₁, τ₂)
     p₂ = gsw_price(maturity₂, β₀, β₁, β₂, β₃, τ₁, τ₂)
     
-    if ismissing(p₁) || ismissing(p₂)
-        return missing
-    end
     
     # Continuously compounded forward rate: f = -ln(P₂/P₁) / (T₂ - T₁), in percent like gsw_yield
     return Float64(-100 * log(p₂ / p₁) / (maturity₂ - maturity₁))
@@ -777,10 +763,6 @@ function gsw_return(maturity::Real,
     end
     
     # Handle missing values
-    all_params = [β₀_t, β₁_t, β₂_t, β₃_t, τ₁_t, τ₂_t, β₀_t₋₁, β₁_t₋₁, β₂_t₋₁, β₃_t₋₁, τ₁_t₋₁, τ₂_t₋₁]
-    if any(ismissing, all_params)
-        return missing
-    end
     
     # Time the bond ages between the two observations (years): the actual holding period when
     # given (add_returns! passes the gap between dates), else a fixed step for the frequency
@@ -803,9 +785,6 @@ function gsw_return(maturity::Real,
     # P_t₋₁: Price yesterday of bond with original maturity  
     price_previous = gsw_price(maturity, β₀_t₋₁, β₁_t₋₁, β₂_t₋₁, β₃_t₋₁, τ₁_t₋₁, τ₂_t₋₁)
     
-    if ismissing(price_today) || ismissing(price_previous)
-        return missing
-    end
     
     # Calculate return
     if return_type == :log
@@ -919,12 +898,10 @@ function gsw_excess_return(maturity::Real,
                             β₀_t₋₁, β₁_t₋₁, β₂_t₋₁, β₃_t₋₁, τ₁_t₋₁, τ₂_t₋₁,
                             frequency=frequency, return_type=return_type,
                             holding_period=holding_period)
-    ismissing(bond_return) && return missing
 
     # Risk-free return: known at the start of the period, i.e. the `risk_free_maturity` zero yield
     # on the previous date accrued over the holding period (continuous compounding)
     rf_yield = gsw_yield(risk_free_maturity, β₀_t₋₁, β₁_t₋₁, β₂_t₋₁, β₃_t₋₁, τ₁_t₋₁, τ₂_t₋₁)
-    ismissing(rf_yield) && return missing
     Δt = something(holding_period, frequency == :daily ? 1/360 : frequency == :monthly ? 1/12 : 1.0)
     rf_log = rf_yield / 100 * Δt
     rf_return = return_type == :log ? rf_log : expm1(rf_log)
@@ -1150,12 +1127,6 @@ function add_returns!(df::DataFrame, maturity::Real;
     df[!, col_name] = _gsw_period_returns(df, frequency) do params_t, params_lag, Δt
         gsw_return(maturity, params_t, params_lag;
                    frequency=frequency, return_type=return_type, holding_period=Δt)
-    end
-
-    # Reorder columns to put return column first (after date)
-    if :date in names(df)
-        other_cols = filter(col -> col ∉ [:date, col_name], names(df))
-        select!(df, :date, col_name, other_cols...)
     end
     
     return df

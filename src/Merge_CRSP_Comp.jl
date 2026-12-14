@@ -80,7 +80,7 @@ df_linktable = import_ccm_link(user="myusername", password="mypassword")
 
 See also: [`add_permno_to_funda`](@ref), [`add_gvkey_to_msf`](@ref), [`open_wrds_pg`](@ref)
 """
-function import_ccm_link(wrds_conn::Connection)
+function import_ccm_link(wrds_conn::WRDSConnection)
 
     # Download link table
     postgre_query_linktable = """
@@ -104,12 +104,8 @@ end
 
 
 # when there are no connections establisheds
-function import_ccm_link(;
-    user::String = "", password::String = "")
-
-    with_wrds_connection(user=user, password=password) do conn
-        import_ccm_link(conn)
-    end
+function import_ccm_link(; user::AbstractString = "", password::AbstractString = "")
+    with_wrds_connection(import_ccm_link; user=user, password=password)
 end
 # --------------------------------------------------------------------------------------------------
 

@@ -501,6 +501,77 @@
         @test !ismissing(dg.ret_5y_monthly[4])
     end
 
+    @testset "argument checks and edge cases (coverage)" begin
+        import Dates: Date, Day
+        p = GSWParameters(5.0, -2.0, 1.5, 0.8, 2.5, 0.5)
+        p3 = GSWParameters(5.0, -2.0, 1.5, missing, 2.5, missing)
+
+        @test_throws ArgumentError gsw_price(10.0, p; face_value = 0)
+        @test_throws ArgumentError gsw_price(-1.0, p)
+        @test gsw_price(10.0, p3) ≈ exp(-gsw_yield(10.0, p3) / 100 * 10)      # 3-factor period
+        @test gsw_forward_rate(2.0, 3.0, p3) isa Float64
+        for (kw, err) in [((frequency = :weekly,), ArgumentError), ((return_type = :simple,), ArgumentError),
+                          ((holding_period = 0.0,), ArgumentError)]
+            @test_throws err gsw_return(10.0, p, p; kw...)
+            @test_throws err gsw_excess_return(10.0, p, p; kw...)
+        end
+        @test_throws ArgumentError gsw_return(-1.0, p, p)
+        # scalar methods: daily / monthly / annual default holding periods
+        @test gsw_return(10.0, p, p; frequency = :annual) ≈ gsw_return(10.0, p, p; holding_period = 1.0)
+        @test gsw_excess_return(10.0, p, p; frequency = :monthly) ≈
+              gsw_excess_return(10.0, p, p; holding_period = 1 / 12)
+
+        df = DataFrame(date = [Date("2020-01-02"), Date("2020-01-03")],
+            BETA0 = [5.0, 5.1], BETA1 = [-2.0, -2.0], BETA2 = [1.5, 1.5], BETA3 = [0.8, 0.8],
+            TAU1 = [2.5, 2.5], TAU2 = [0.5, 0.5])
+        @test_throws ArgumentError FinanceRoutines.add_yields!(copy(df), [0.0, 1.0])
+        @test_throws ArgumentError FinanceRoutines.add_prices!(copy(df), 1.0; face_value = -1)
+        @test_throws ArgumentError FinanceRoutines.add_prices!(copy(df), [-1.0])
+        for f in (FinanceRoutines.add_returns!, FinanceRoutines.add_excess_returns!)
+            @test_throws ArgumentError f(copy(df), -1.0)
+            @test_throws ArgumentError f(copy(df), 10.0; frequency = :weekly)
+            @test_throws ArgumentError f(copy(df), 10.0; return_type = :simple)
+            @test_throws ArgumentError f(select(df, Not(:date)), 10.0)          # needs a date
+            @test_throws ArgumentError f(select(df, Not(:TAU2)), 10.0)          # missing parameter
+            @test_throws ArgumentError f(df[1:0, :], 10.0)                      # empty
+        end
+        # add_returns! keeps the column order and appends the return column
+        out = FinanceRoutines.add_returns!(copy(df), 10.0)
+        @test names(out) == vcat(names(df), "ret_10y_daily")
+
+        # raw GSW file cleaning and validation
+        sp = FinanceRoutines._safe_parse_float
+        @test ismissing(sp("")) && ismissing(sp("abc")) && ismissing(sp(-999.99)) && ismissing(sp(nothing))
+        @test sp(" 1.5 ") == 1.5 && sp(2) == 2.0
+        vd = FinanceRoutines._validate_gsw_data
+        @test_throws ArgumentError vd(df[1:0, :])
+        @test_throws ArgumentError vd(select(df, Not(:BETA3)))
+        df_gap = vcat(df, DataFrame(date = [Date("2020-03-02")], BETA0 = [5.0], BETA1 = [-2.0],
+            BETA2 = [1.5], BETA3 = [0.8], TAU1 = [2.5], TAU2 = [0.5]))
+        @test_logs (:warn, r"gaps larger than 7 days") vd(df_gap)
+        df_nan = transform(df, :BETA3 => (x -> Union{Missing, Float64}[missing, missing]) => :BETA3)
+        @test_logs (:warn, r"only missing") vd(df_nan)
+    end
+
+    @testset "bond yields: input checks and solver fallback (coverage)" begin
+        import Dates: Date
+        @test_throws ArgumentError FinanceRoutines.bond_yield(-1.0, 1000, 0.05, 1.0, 2)
+        @test_throws ArgumentError FinanceRoutines.bond_yield(950, 0, 0.05, 1.0, 2)
+        @test_throws ArgumentError FinanceRoutines.bond_yield(950, 1000, 0.05, 0.0, 2)
+        @test_throws ArgumentError FinanceRoutines.bond_yield(950, 1000, 0.05, 1.0, 0)
+        s, m = Date(2024, 7, 15), Date(2025, 1, 15)
+        @test_throws ArgumentError FinanceRoutines.bond_yield_excel(m, s, 0.05, 99.0, 100.0)
+        @test_throws ArgumentError FinanceRoutines.bond_yield_excel(s, m, 0.05, 0.0, 100.0)
+        @test_throws ArgumentError FinanceRoutines.bond_yield_excel(s, m, 0.05, 99.0, -100.0)
+
+        # a yield outside Brent's bracket: warns, then the derivative-free solver finds it
+        y = @test_logs (:warn, r"Brent failed") FinanceRoutines.bond_yield(450.0, 1000, 0.05, 1.0, 2)
+        @test y ≈ FinanceRoutines.bond_yield(450.0, 1000, 0.05, 1.0, 2; bracket = (0.5, 2.0)) atol = 1e-8
+        # Excel: one coupon left, settlement on a coupon date: YIELD = (1 + c/f - P/100) / (P/100) * f
+        y = @test_logs (:warn, r"Brent failed") FinanceRoutines.bond_yield_excel(s, m, 0.05, 20.0, 100.0)
+        @test y ≈ (1.025 - 0.20) / 0.20 * 2 atol = 1e-8
+    end
+
 end  # @testset "GSW Extended Test Suite"
 
 

@@ -105,4 +105,42 @@ const _MD   = FinanceRoutines.MonthlyDate
         @test !any(x -> x === -0.0, df.be)
     end
 
+
+    @testset "clean_cols: Decimal and other floats become Float64" begin
+        df = DataFrame(a = _BDec.([1.5, 2.0]), b = Union{Missing, _BDec}[_BDec(3.25), missing],
+            c = Float32[1.0, 2.0], d = [1.0, 2.0], e = ["x", "y"], f = [1, 2])
+        FinanceRoutines._float64_columns!(df)
+        @test eltype(df.a) == Float64 && df.a == [1.5, 2.0]
+        @test eltype(df.b) == Union{Missing, Float64} && isequal(df.b, [3.25, missing])
+        @test eltype(df.c) == Float64
+        @test eltype(df.d) == Float64 && eltype(df.e) == String && eltype(df.f) == Int
+    end
+
+    @testset "build_MSF! / build_MSF_v2! / build_Funda! save and clean_cols" begin
+        mktempdir() do dir
+            df = build_MSF!(synthetic_msf(); save = dir)
+            @test isfile(joinpath(dir, "msf.csv.gz"))
+            @test_throws ArgumentError build_MSF!(synthetic_msf(); save = joinpath(dir, "nope"))
+
+            ciz = DataFrame(mthret = Union{Missing, _BDec}[_BDec(0.1), missing],
+                mthdelflg = Union{Missing, String}["N", "M"])
+            out = @test_logs (:info, r"Delisting treatment") (:info, r"No delisting event columns") (:info, r"Converting") match_mode=:any build_MSF_v2!(copy(ciz);
+                verbose = true, clean_cols = true, save = dir)
+            @test isfile(joinpath(dir, "msf_v2.csv.gz"))
+            @test eltype(out.mthret) == Union{Missing, Float64}
+            @test out.mthret_adj_src == [:crsp, :unavailable]      # no event columns: no imputation
+            @test_throws ArgumentError build_MSF_v2!(copy(ciz); save = joinpath(dir, "nope"))
+            # the non-mutating version leaves its input alone
+            ciz2 = copy(ciz)
+            res = FinanceRoutines.build_MSF_v2(ciz2; missing_delisting_return = nothing)
+            @test "mthret_adj" in names(res) && !("mthret_adj" in names(ciz2))
+        end
+        fd = synthetic_funda()
+        fd.at = _BDec.(fd.at)                                   # plain Decimal column (no missing)
+        fd.seq = Vector{Union{Missing, _BDec}}(_BDec.(fd.seq))
+        out = build_Funda!(fd; clean_cols = true, verbose = true)
+        @test eltype(out.at) == Float64 && eltype(out.seq) == Union{Missing, Float64}
+        @test isequal(FinanceRoutines.build_Funda(synthetic_funda()).be, build_Funda!(synthetic_funda()).be)
+    end
+
 end

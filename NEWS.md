@@ -1,5 +1,25 @@
 # FinanceRoutines.jl Changelog
 
+## v0.6.1
+
+### Fixes
+- The connection-free forms (`import_MSF(; user, password, ...)` etc.) pass every keyword through
+  to the connection version, so none can be silently dropped; an unknown keyword is an error.
+  `build_MSF(conn; ...)` / `build_MSF(; ...)` now accept `variables`, `missing_delisting_return` and
+  `verbose`; `import_DSF(; ...)` forwards `logging_level`.
+- `import_MSF_v2(; user, password, ...)`: the connection-free form was missing.
+- `bond_yield` / `bond_yield_excel` reject non-positive prices, face values, redemptions,
+  maturities and frequencies instead of returning nonsense (e.g. 1.2e19 for a negative price).
+- `clean_cols=true` converts every non-Float64 float column (including plain `Decimal` columns in
+  `build_Funda!`) through one shared helper.
+
+### Internal
+- `AbstractWRDSConnection`: the imports accept any connection implementing `_wrds_dataframe`. The
+  new `MockWRDS` test suite uses it to run every import offline; with it, offline line coverage is
+  99.3% (the rest needs a live WRDS login or a failed download).
+- Removed unreachable code: missing-value checks in the `Real`-argument GSW methods, a column
+  reorder in `add_returns!` that never ran, and the unused `_get_postgres_table`.
+
 ## v0.6.0
 
 This release fixes the issues found in a full code review (#37–#57). Several definitions change,

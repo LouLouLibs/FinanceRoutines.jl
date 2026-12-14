@@ -2,6 +2,8 @@
 # Utilities that don't need a WRDS connection
 # --------------------------------------------------------------------------------------------------
 
+import Dates: Date, Month, today
+
 @testset verbose=true "Utilities (no WRDS)" begin
 
     @testset "WRDS connection string survives special characters (issue #42)" begin
@@ -58,6 +60,23 @@
         @test eltype(df.s) == Union{Missing, String}
         @test eltype(df.f) == Union{Missing, Float64}
         @test eltype(df.i) == Union{Missing, Int}
+    end
+
+
+    @testset "date range validation" begin
+        v = FinanceRoutines._validate_date_range
+        d1, d2 = Date("2000-01-01"), Date("2001-01-01")
+        @test (@test_logs v((d1, d2))) == (d1, d2)
+        @test (@test_logs (:warn, r"swapping") v((d2, d1))) == (d1, d2)
+        @test_logs (:warn, r"before earliest") v((Date("1900-01-01"), d2))
+        @test_logs (:warn, r"in the future") v((d1, today() + Month(12)))
+        @test_logs v((Date("1950-01-01"), d2); earliest = FinanceRoutines.COMPUSTAT_START)
+    end
+
+    @testset "connection opener" begin
+        @test FinanceRoutines._WRDS_CONNECTOR[] === FinanceRoutines._open_wrds_connection
+        @test FinanceRoutines.WRDSConnection == Union{FinanceRoutines.LibPQ.Connection,
+                                                      FinanceRoutines.AbstractWRDSConnection}
     end
 
 end
