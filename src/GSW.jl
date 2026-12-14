@@ -531,9 +531,8 @@ function gsw_price(maturity::Real, β₀::Real, β₁::Real, β₂::Real, β₃:
         return missing
     end
     
-    # Convert to decimal and calculate price using continuous compounding
-    continuous_rate = log(1.0 + yield_percent / 100.0)
-    price = face_value * exp(-continuous_rate * maturity)
+    # GSW zero yields (SVENY) are continuously compounded: P = F * exp(-y * t)
+    price = face_value * exp(-yield_percent / 100.0 * maturity)
     
     return Float64(price)
 end
@@ -542,7 +541,11 @@ end
 """
     gsw_forward_rate(maturity₁, maturity₂, params::GSWParameters)
 
-Calculate instantaneous forward rate between two maturities using GSW parameter struct.
+Calculate the forward rate between two maturities using a GSW parameter struct.
+
+This is the continuously compounded forward rate for borrowing from `maturity₁` to `maturity₂`,
+`-ln(P(maturity₂)/P(maturity₁)) / (maturity₂ - maturity₁)`. As the two maturities get closer it
+approaches the instantaneous forward rate the Fed publishes as SVENF (in percent).
 
 # Arguments
 - `maturity₁::Real`: Start maturity in years (must be positive and < maturity₂)
@@ -550,7 +553,7 @@ Calculate instantaneous forward rate between two maturities using GSW parameter 
 - `params::GSWParameters`: GSW parameter struct
 
 # Returns
-- `Float64`: Forward rate (decimal rate)
+- `Float64`: Forward rate as a decimal (e.g. 0.045), unlike `gsw_yield`, which returns percent
 
 # Examples
 ```julia
@@ -566,7 +569,11 @@ end
 """
     gsw_forward_rate(maturity₁, maturity₂, β₀, β₁, β₂, β₃, τ₁, τ₂)
 
-Calculate instantaneous forward rate between two maturities using GSW parameters.
+Calculate the forward rate between two maturities using GSW parameters.
+
+This is the continuously compounded forward rate for borrowing from `maturity₁` to `maturity₂`,
+`-ln(P(maturity₂)/P(maturity₁)) / (maturity₂ - maturity₁)`. As the two maturities get closer it
+approaches the instantaneous forward rate the Fed publishes as SVENF (in percent).
 
 # Arguments
 - `maturity₁::Real`: Start maturity in years (must be positive and < maturity₂)
@@ -574,7 +581,7 @@ Calculate instantaneous forward rate between two maturities using GSW parameters
 - `β₀, β₁, β₂, β₃, τ₁, τ₂`: GSW parameters
 
 # Returns
-- `Float64`: Forward rate (decimal rate)
+- `Float64`: Forward rate as a decimal (e.g. 0.045), unlike `gsw_yield`, which returns percent
 
 # Examples
 ```julia
@@ -602,10 +609,10 @@ function gsw_forward_rate(maturity₁::Real, maturity₂::Real,
         return missing
     end
     
-    # Calculate forward rate: f = -ln(P₂/P₁) / (T₂ - T₁)
+    # Continuously compounded forward rate: f = -ln(P₂/P₁) / (T₂ - T₁)
+    # Returned as a decimal (unlike gsw_yield, which returns percent)
     forward_rate_decimal = -log(p₂ / p₁) / (maturity₂ - maturity₁)
-    
-    # Convert to percentage
+
     return Float64(forward_rate_decimal)
 end
 
@@ -731,6 +738,9 @@ the price today (with aged maturity) to the price in the previous period.
 - `β₀_t₋₁, β₁_t₋₁, β₂_t₋₁, β₃_t₋₁, τ₁_t₋₁, τ₂_t₋₁`: GSW parameters at time t-1
 - `frequency::Symbol`: Return frequency (:daily, :monthly, :annual)
 - `return_type::Symbol`: :log for log returns, :arithmetic for simple returns
+- `holding_period::Union{Nothing,Real}`: Time between the two observations in years, used to
+  age the bond (e.g. `3/365.25` from Friday to Monday). Default `nothing` uses a fixed step for
+  `frequency`: 1/360 (daily), 1/12 (monthly), 1 (annual)
 
 # Returns
 - `Float64`: Bond return
@@ -751,8 +761,9 @@ function gsw_return(maturity::Real,
                    β₀_t::Real, β₁_t::Real, β₂_t::Real, β₃_t::Real, τ₁_t::Real, τ₂_t::Real,
                    β₀_t₋₁::Real, β₁_t₋₁::Real, β₂_t₋₁::Real, β₃_t₋₁::Real, τ₁_t₋₁::Real, τ₂_t₋₁::Real;
                    frequency::Symbol = :daily,
-                   return_type::Symbol = :log)
-    
+                   return_type::Symbol = :log,
+                   holding_period::Union{Nothing, Real} = nothing)
+
     # Input validation
     if maturity <= 0
         throw(ArgumentError("Maturity must be positive, got $maturity"))
@@ -774,10 +785,14 @@ function gsw_return(maturity::Real,
         return missing
     end
     
-    # Determine time step based on frequency
-    Δt = if frequency == :daily
+    # Time the bond ages between the two observations (years): the actual holding period when
+    # given (add_returns! passes the gap between dates), else a fixed step for the frequency
+    Δt = if !isnothing(holding_period)
+        holding_period > 0 || throw(ArgumentError("holding_period must be positive, got $holding_period"))
+        holding_period
+    elseif frequency == :daily
         1/360  # Using 360-day year convention
-    elseif frequency == :monthly  
+    elseif frequency == :monthly
         1/12
     elseif frequency == :annual
         1.0
@@ -806,7 +821,8 @@ end
 
 # Method 2: Using GSWParameters structs
 """
-    gsw_return(maturity, params_t::GSWParameters, params_t₋₁::GSWParameters; frequency=:daily, return_type=:log)
+    gsw_return(maturity, params_t::GSWParameters, params_t₋₁::GSWParameters;
+               frequency=:daily, return_type=:log, holding_period=nothing)
 
 Calculate bond return between two periods using GSW parameter structs.
 
@@ -828,9 +844,10 @@ ret = gsw_return(10.0, params_today, params_yesterday)
 ```
 """
 function gsw_return(maturity::Real, params_t::GSWParameters, params_t₋₁::GSWParameters;
-                   frequency::Symbol = :daily, return_type::Symbol = :log)
+                   frequency::Symbol = :daily, return_type::Symbol = :log,
+                   holding_period::Union{Nothing, Real} = nothing)
     return gsw_return(maturity, _extract_params(params_t)..., _extract_params(params_t₋₁)...,
-                     frequency=frequency, return_type=return_type)
+                     frequency=frequency, return_type=return_type, holding_period=holding_period)
 end
 # --------------------------------------------------------------------------------------------------
 
@@ -864,9 +881,11 @@ excess_ret = gsw_excess_return(10.0, params_today, params_yesterday)
 function gsw_excess_return(maturity::Real, params_t::GSWParameters, params_t₋₁::GSWParameters;
                           risk_free_maturity::Real = 0.25,
                           frequency::Symbol = :daily,
-                          return_type::Symbol = :log)
+                          return_type::Symbol = :log,
+                          holding_period::Union{Nothing, Real} = nothing)
     return gsw_excess_return(maturity, _extract_params(params_t)..., _extract_params(params_t₋₁)...,
-                            risk_free_maturity=risk_free_maturity, frequency=frequency, return_type=return_type)
+                            risk_free_maturity=risk_free_maturity, frequency=frequency,
+                            return_type=return_type, holding_period=holding_period)
 end
 
 # Method 2: Using individual parameters
@@ -878,7 +897,7 @@ end
 Calculate excess return of a bond over the risk-free rate.
 
 # Arguments
-- Same as `gsw_return` plus:
+- Same as `gsw_return` (including `holding_period`) plus:
 - `risk_free_maturity::Real`: Maturity for risk-free rate calculation (default: 0.25 for 3-month)
 
 # Returns
@@ -889,18 +908,21 @@ function gsw_excess_return(maturity::Real,
                           β₀_t₋₁::Real, β₁_t₋₁::Real, β₂_t₋₁::Real, β₃_t₋₁::Real, τ₁_t₋₁::Real, τ₂_t₋₁::Real;
                           risk_free_maturity::Real = 0.25,
                           frequency::Symbol = :daily,
-                          return_type::Symbol = :log)
-    
+                          return_type::Symbol = :log,
+                          holding_period::Union{Nothing, Real} = nothing)
+
     # Calculate bond return
     bond_return = gsw_return(maturity, β₀_t, β₁_t, β₂_t, β₃_t, τ₁_t, τ₂_t,
                             β₀_t₋₁, β₁_t₋₁, β₂_t₋₁, β₃_t₋₁, τ₁_t₋₁, τ₂_t₋₁,
-                            frequency=frequency, return_type=return_type)
-    
+                            frequency=frequency, return_type=return_type,
+                            holding_period=holding_period)
+
     # Calculate risk-free return
     rf_return = gsw_return(risk_free_maturity, β₀_t, β₁_t, β₂_t, β₃_t, τ₁_t, τ₂_t,
                           β₀_t₋₁, β₁_t₋₁, β₂_t₋₁, β₃_t₋₁, τ₁_t₋₁, τ₂_t₋₁,
-                          frequency=frequency, return_type=return_type)
-    
+                          frequency=frequency, return_type=return_type,
+                          holding_period=holding_period)
+
     if ismissing(bond_return) || ismissing(rf_return)
         return missing
     end
@@ -1058,8 +1080,8 @@ end
 
 Add bond return calculations to a DataFrame containing GSW parameters.
 
-Calculates returns by comparing bond prices across time periods. Requires DataFrame 
-to be sorted by date and contain consecutive time periods.
+Calculates returns by comparing bond prices across time periods. Rows need one date each
+(the DataFrame is sorted by date in place).
 
 # Arguments
 - `df::DataFrame`: DataFrame containing GSW parameters and dates (must have :date column)
@@ -1084,9 +1106,15 @@ add_returns!(df, 5.0, frequency=:monthly, return_type=:arithmetic)
 ```
 
 # Notes
-- Requires DataFrame to be sorted by date
-- First row will have missing return (no previous period)
-- Uses lag of parameters to calculate returns properly
+- Each return runs from a lag observation to the row's date. The lag is the earlier row whose
+  date is closest to one `frequency` period before:
+  - `:daily`: the previous row (Monday's return starts Friday, holidays are skipped)
+  - `:monthly`: about one month earlier. On month-end rows this is the previous month-end;
+    on daily rows it gives rolling one-month returns
+  - `:annual`: about one year earlier
+- The bond ages by the actual time between the two dates (days / 365.25)
+- The return is `missing` when there is no earlier row, when the closest one is more than half a
+  period away (a gap in the data), or when either row's parameters are missing
 """
 function add_returns!(df::DataFrame, maturity::Real; 
                      frequency::Symbol = :daily, 
@@ -1113,47 +1141,15 @@ function add_returns!(df::DataFrame, maturity::Real;
     
     # Sort by date to ensure proper time series order
     sort!(df, :date)
-    
-    # Determine time step based on frequency
-    time_step = if frequency == :daily
-        Day(1)
-    elseif frequency == :monthly
-        Day(30)  # Approximate
-    elseif frequency == :annual
-        Day(360)  # Using 360-day year
-    end
-    
-    # Create lagged parameter columns using PanelShift.jl
-    param_cols = [:BETA0, :BETA1, :BETA2, :BETA3, :TAU1, :TAU2]
-    for col in param_cols
-        lag_col = Symbol("lag_$col")
-        transform!(df, [:date, col] => 
-                  ((dates, values) -> tlag(values, dates; n=time_step)) => 
-                  lag_col)
-    end
-    
-    # Calculate returns using current and lagged parameters
+
+    # Each row's return runs from its lag observation (see _gsw_lag_index) to the row's date;
+    # the bond ages by the actual time between the two dates
     col_name = Symbol(string(_maturity_to_column_name("ret", maturity)) * "_" * string(frequency))
+    df[!, col_name] = _gsw_period_returns(df, frequency) do params_t, params_lag, Δt
+        gsw_return(maturity, params_t, params_lag;
+                   frequency=frequency, return_type=return_type, holding_period=Δt)
+    end
 
-    transform!(df,
-        AsTable(vcat(param_cols, [Symbol("lag_$col") for col in param_cols])) =>
-        ByRow(params -> begin
-           current_params = GSWParameters(params.BETA0, params.BETA1, params.BETA2,
-                                          params.BETA3, params.TAU1, params.TAU2)
-           lagged_params = GSWParameters(params.lag_BETA0, params.lag_BETA1, params.lag_BETA2,
-                                         params.lag_BETA3, params.lag_TAU1, params.lag_TAU2)
-           if ismissing(current_params) || ismissing(lagged_params)
-               missing
-           else
-               gsw_return(maturity, current_params, lagged_params,
-                          frequency=frequency, return_type=return_type)
-           end
-       end
-       ) => col_name)
-
-    # Clean up temporary lagged columns
-    select!(df, Not([Symbol("lag_$col") for col in param_cols]))
-    
     # Reorder columns to put return column first (after date)
     if :date in names(df)
         other_cols = filter(col -> col ∉ [:date, col_name], names(df))
@@ -1164,6 +1160,57 @@ function add_returns!(df::DataFrame, maturity::Real;
 end
 # --------------------------------------------------------------------------------------------------
 
+
+
+# --------------------------------------------------------------------------------------------------
+# Lag selection for add_returns! / add_excess_returns!
+#
+# For each row, the lag observation is the EARLIER row whose date is closest to `date - period`
+# (period = 1 day, 1 month or 1 year). So:
+#   - daily: always the previous row (Monday → Friday, skipping holidays)
+#   - monthly on month-end rows: Feb 28 → Jan 31; monthly on daily rows: rolling one-month returns
+# If the closest earlier row is more than half a period from the target (a gap in the data) the
+# lag is 0 (no return). `dates` must be sorted and unique.
+function _gsw_lag_index(dates::AbstractVector{<:Date}, frequency::Symbol)
+    n = length(dates)
+    lag = zeros(Int, n)
+    if frequency == :daily
+        lag[2:end] .= 1:(n - 1)
+        return lag
+    end
+    period, tolerance = frequency == :monthly ? (Month(1), 15) : (Dates.Year(1), 183)
+    for i in 2:n
+        target = dates[i] - period
+        j = searchsortedlast(dates, target)    # last row on or before the target
+        best, best_dist = 0, typemax(Int)
+        for k in (j, j + 1)                    # closest row on either side of the target
+            1 <= k < i || continue
+            dist = abs(Dates.value(dates[k] - target))
+            dist < best_dist && ((best, best_dist) = (k, dist))
+        end
+        best_dist <= tolerance && (lag[i] = best)
+    end
+    return lag
+end
+
+# Apply `f(params_t, params_lag, holding_period_years)` to every row that has a lag observation
+function _gsw_period_returns(f, df::DataFrame, frequency::Symbol)
+    allunique(df.date) ||
+        throw(ArgumentError("return calculations need one row per date; found duplicate dates"))
+    params = [GSWParameters(r) for r in eachrow(df)]
+    # Lags are chosen among rows that have parameters: the Fed file keeps market holidays as
+    # rows with missing parameters, and the day after a holiday should start from the day before it
+    valid = findall(!ismissing, params)
+    lag = _gsw_lag_index(df.date[valid], frequency)
+    out = Vector{Union{Missing, Float64}}(missing, nrow(df))
+    for (k, i) in enumerate(valid)
+        lag[k] == 0 && continue
+        l = valid[lag[k]]
+        holding_period = Dates.value(df.date[i] - df.date[l]) / 365.25
+        out[i] = f(params[i], params[l], holding_period)
+    end
+    return out
+end
 
 # --------------------------------------------------------------------------------------------------
 """
@@ -1205,45 +1252,12 @@ function add_excess_returns!(df::DataFrame, maturity::Real;
     # Sort by date to ensure proper time series order
     sort!(df, :date)
 
-    # Determine time step based on frequency
-    time_step = if frequency == :daily
-        Day(1)
-    elseif frequency == :monthly
-        Day(30)
-    elseif frequency == :annual
-        Day(360)
-    end
-
-    # Create lagged parameter columns once (shared for both bond and rf returns)
-    param_cols = [:BETA0, :BETA1, :BETA2, :BETA3, :TAU1, :TAU2]
-    for col in param_cols
-        lag_col = Symbol("lag_$col")
-        transform!(df, [:date, col] =>
-                  ((dates, values) -> tlag(values, dates; n=time_step)) =>
-                  lag_col)
-    end
-
-    # Calculate excess return directly in a single pass
     excess_col = Symbol(string(_maturity_to_column_name("excess_ret", maturity)) * "_" * string(frequency))
-
-    transform!(df,
-        AsTable(vcat(param_cols, [Symbol("lag_$col") for col in param_cols])) =>
-        ByRow(params -> begin
-            current = GSWParameters(params.BETA0, params.BETA1, params.BETA2,
-                                    params.BETA3, params.TAU1, params.TAU2)
-            lagged = GSWParameters(params.lag_BETA0, params.lag_BETA1, params.lag_BETA2,
-                                   params.lag_BETA3, params.lag_TAU1, params.lag_TAU2)
-            if ismissing(current) || ismissing(lagged)
-                missing
-            else
-                gsw_excess_return(maturity, current, lagged;
-                                  risk_free_maturity=risk_free_maturity,
-                                  frequency=frequency, return_type=return_type)
-            end
-        end) => excess_col)
-
-    # Clean up temporary lagged columns
-    select!(df, Not([Symbol("lag_$col") for col in param_cols]))
+    df[!, excess_col] = _gsw_period_returns(df, frequency) do params_t, params_lag, Δt
+        gsw_excess_return(maturity, params_t, params_lag;
+                          risk_free_maturity=risk_free_maturity,
+                          frequency=frequency, return_type=return_type, holding_period=Δt)
+    end
 
     return df
 end

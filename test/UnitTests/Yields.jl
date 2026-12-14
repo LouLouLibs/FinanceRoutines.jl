@@ -1,6 +1,7 @@
 @testset "GSW Treasury Yields" begin
 
-    import Dates: Date, year
+    import Dates: Dates, Date, Day, year
+    import DataFrames: dropmissing
     import Statistics: mean, std
 
 
@@ -345,6 +346,93 @@
         @test ismissing(FinanceRoutines._safe_parse_float(missing))
         @test FinanceRoutines._safe_parse_float("2.5") ≈ 2.5
         @test ismissing(FinanceRoutines._safe_parse_float("abc"))
+    end
+
+    # GSW zero yields are continuously compounded: P(t) = exp(-y t), and the forward rate is the
+    # Svensson instantaneous forward f(t) = β₀ + β₁e^{-t/τ₁} + β₂(t/τ₁)e^{-t/τ₁} + β₃(t/τ₂)e^{-t/τ₂}
+    @testset "Continuous compounding (prices and forwards)" begin
+        params = GSWParameters(5.0, -2.0, 1.5, 0.8, 2.5, 0.5)
+        for t in (0.5, 1.0, 2.0, 5.0, 10.0, 30.0)
+            @test gsw_price(t, params) ≈ exp(-gsw_yield(t, params) / 100 * t) rtol=1e-12
+            @test gsw_price(t, params; face_value=100.0) ≈ 100 * exp(-gsw_yield(t, params) / 100 * t) rtol=1e-12
+        end
+        svensson_forward(t) = 5.0 - 2.0 * exp(-t / 2.5) + 1.5 * (t / 2.5) * exp(-t / 2.5) +
+                              0.8 * (t / 0.5) * exp(-t / 0.5)
+        for t in (1.0, 2.0, 5.0, 10.0)
+            # gsw_forward_rate returns a decimal rate
+            @test 100 * gsw_forward_rate(t - 1e-4, t + 1e-4, params) ≈ svensson_forward(t) atol=1e-6
+        end
+        # discrete forward between two maturities: (y₂t₂ - y₁t₁)/(t₂ - t₁)
+        @test 100 * gsw_forward_rate(9.0, 10.0, params) ≈
+            (10 * gsw_yield(10.0, params) - 9 * gsw_yield(9.0, params)) atol=1e-10
+    end
+
+    @testset "Consistency with Fed published SVENY / SVENF" begin
+        df_fed = import_gsw_parameters(date_range=(Date("2023-01-01"), Date("2023-03-31")),
+            additional_variables=[:SVENY10, :SVENF10])
+        df_fed = dropmissing(df_fed, [:BETA0, :SVENY10, :SVENF10])
+        p = GSWParameters.(eachrow(df_fed))
+        # Fed publishes 4 decimals (in percent)
+        @test maximum(abs.(gsw_yield.(10.0, p) .- df_fed.SVENY10)) < 1e-3
+        @test maximum(abs.(100 .* gsw_forward_rate.(10.0 - 1e-4, 10.0 + 1e-4, p) .- df_fed.SVENF10)) < 1e-3
+    end
+
+    # Synthetic business-day panel: lags must follow trading days, not calendar days
+    @testset "add_returns! / add_excess_returns! lag by observation" begin
+        bdays = [d for d in Date(2023, 1, 2):Day(1):Date(2023, 6, 30) if Dates.dayofweek(d) <= 5]
+        n = length(bdays)
+        df_syn = DataFrame(date = bdays,
+            BETA0 = 4.0 .+ 0.3 .* sin.(1:n), BETA1 = -1.0 .+ 0.1 .* cos.(1:n),
+            BETA2 = fill(1.0, n), BETA3 = fill(0.5, n), TAU1 = fill(2.0, n), TAU2 = fill(8.0, n))
+        par(i) = GSWParameters(df_syn[i, :BETA0], df_syn[i, :BETA1], df_syn[i, :BETA2],
+                               df_syn[i, :BETA3], df_syn[i, :TAU1], df_syn[i, :TAU2])
+
+        # daily: only the first row has no lag; Monday uses Friday, aged by 3 calendar days
+        d = copy(df_syn)
+        FinanceRoutines.add_returns!(d, 10.0; frequency=:daily)
+        @test ismissing(d.ret_10y_daily[1])
+        @test all(!ismissing, d.ret_10y_daily[2:end])
+        i_mon = findfirst(x -> Dates.dayofweek(x) == 1, d.date[2:end]) + 1
+        @test d.ret_10y_daily[i_mon] ≈ gsw_return(10.0, par(i_mon), par(i_mon - 1);
+            frequency=:daily, holding_period=3 / 365.25)
+
+        de = copy(df_syn)
+        FinanceRoutines.add_excess_returns!(de, 10.0; frequency=:daily)
+        @test all(!ismissing, de.excess_ret_10y_daily[2:end])
+        @test de.excess_ret_10y_daily[i_mon] ≈ gsw_excess_return(10.0, par(i_mon), par(i_mon - 1);
+            frequency=:daily, holding_period=3 / 365.25)
+
+        # monthly on month-end rows: Feb 28 lags to Jan 31, only the first month is missing
+        me_idx = [findlast(x -> Dates.yearmonth(x) == ym, bdays) for ym in unique(Dates.yearmonth.(bdays))]
+        dm = df_syn[me_idx, :]
+        FinanceRoutines.add_returns!(dm, 5.0; frequency=:monthly)
+        @test ismissing(dm.ret_5y_monthly[1])
+        @test all(!ismissing, dm.ret_5y_monthly[2:end])
+        @test dm.ret_5y_monthly[2] ≈ gsw_return(5.0, par(me_idx[2]), par(me_idx[1]);
+            frequency=:monthly, holding_period=Dates.value(bdays[me_idx[2]] - bdays[me_idx[1]]) / 365.25)
+
+        # monthly on daily rows: rolling one-month returns, missing only during the first month
+        dd = copy(df_syn)
+        FinanceRoutines.add_returns!(dd, 5.0; frequency=:monthly)
+        first_full = findfirst(x -> x >= Date(2023, 2, 2), dd.date)
+        @test all(!ismissing, dd.ret_5y_monthly[first_full:end])
+        @test all(ismissing, dd.ret_5y_monthly[dd.date .< Date(2023, 1, 18)])
+
+        # holiday rows (dates with missing parameters, as in the Fed file) are skipped as lags:
+        # Tuesday after a Monday holiday uses Friday
+        dh = copy(df_syn)
+        allowmissing!(dh, :BETA0)
+        dh.BETA0[i_mon] = missing
+        FinanceRoutines.add_returns!(dh, 10.0; frequency=:daily)
+        @test ismissing(dh.ret_10y_daily[i_mon])
+        @test dh.ret_10y_daily[i_mon + 1] ≈ gsw_return(10.0, par(i_mon + 1), par(i_mon - 1);
+            frequency=:daily, holding_period=4 / 365.25)
+
+        # a gap longer than half a period leaves the monthly return missing
+        dg = df_syn[me_idx[[1, 2, 4, 5]], :]     # March month-end removed
+        FinanceRoutines.add_returns!(dg, 5.0; frequency=:monthly)
+        @test ismissing(dg.ret_5y_monthly[3])    # April has no month-earlier row
+        @test !ismissing(dg.ret_5y_monthly[4])
     end
 
 end  # @testset "GSW Extended Test Suite"
