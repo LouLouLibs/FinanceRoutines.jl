@@ -11,6 +11,8 @@
     df_FF5_annual = import_FF5(frequency=:annual)
     @test names(df_FF5_annual) == ["datey", "mktrf", "smb", "hml", "rmw", "cma", "rf"]
     @test nrow(df_FF5_annual) >= Dates.year(Dates.today()) - 1963 - 2
+    @test eltype(df_FF5_annual.datey) == Int
+    @test df_FF5_annual.datey[1] == 1964
 
     # FF5 daily
     df_FF5_daily = import_FF5(frequency=:daily)
@@ -26,6 +28,7 @@
     df_mom_annual = import_FF_momentum(frequency=:annual)
     @test "mom" in names(df_mom_annual)
     @test nrow(df_mom_annual) > 90
+    @test eltype(df_mom_annual.datey) == Int
 
     # Momentum daily
     df_mom_daily = import_FF_momentum(frequency=:daily)
