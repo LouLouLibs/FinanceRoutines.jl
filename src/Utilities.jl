@@ -25,19 +25,23 @@ Open a Postgres connection on WRDS server.
 """
 function open_wrds_pg(user::AbstractString, password::AbstractString)
     @info "Connecting to WRDS — you may receive a Duo 2FA push notification"
-    conn_str = """
-        host = wrds-pgdata.wharton.upenn.edu
-        port = 9737
-        user='$user'
-        password='$password'
-        sslmode = 'require' dbname = wrds
-    """
     try
-        return Connection(conn_str)
+        return Connection(_wrds_conninfo(user, password))
     catch e
         @error "WRDS connection failed. If this is an SSL/timeout error, check your network and Duo 2FA before retrying — repeated failures may lock your account." exception=(e, catch_backtrace())
         rethrow(e)
     end
+end
+
+# libpq connection string for WRDS. Values are single-quoted with `\` and `'` escaped, so a
+# password like `it's` or `back\slash` reaches the server unchanged (issue #42): unescaped,
+# the first fails to parse and the second silently loses its backslash (a wrong-password
+# login attempt, which counts toward WRDS lockout).
+_conninfo_quote(s::AbstractString) = "'" * replace(s, "\\" => "\\\\", "'" => "\\'") * "'"
+
+function _wrds_conninfo(user::AbstractString, password::AbstractString)
+    return "host=wrds-pgdata.wharton.upenn.edu port=9737 sslmode=require dbname=wrds " *
+           "user=$(_conninfo_quote(user)) password=$(_conninfo_quote(password))"
 end
 
 function open_wrds_pg()
