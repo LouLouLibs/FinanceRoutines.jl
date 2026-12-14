@@ -5,7 +5,7 @@ using FinanceRoutines
 using Test
 
 import DataFrames: DataFrame, allowmissing!, AsTable,  ByRow, combine, groupby, innerjoin,
-    insertcols!, leftjoin, nrow, names, rename!, select, subset, transform!
+    insertcols!, leftjoin, Not, nrow, names, rename!, select, sort, subset, transform, transform!
 import DataPipes: @p
 # --------------------------------------------------------------------------------------------------
 
@@ -21,6 +21,7 @@ const testsuite = [
     "Diagnostics",
     "EventStudy",
     "CRSPDelisting",
+    "LinkFunctions",
 ]
 # --------------------------------------------------------------------------------------------------
 

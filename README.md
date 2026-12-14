@@ -79,15 +79,20 @@ df_funda = import_Funda(wrds_conn);
 build_Funda!(df_funda)
 ```
 
-Last there is a function to get the link table and merge crsp with compustat:
+Last there are functions to get the link table and merge crsp with compustat:
 ```julia
 # Merge both files
 df_linktable = FinanceRoutines.import_ccm_link(wrds_conn)
- # merge gvkey on monthly stock file
-df_msf = link_MSF(df_linktable,  
+# add gvkey to the monthly stock file (keeps unlinked CRSP rows; keep_unmatched=false drops them)
+df_msf = add_gvkey_to_msf(df_linktable,
     select(df_msf_v2, :permno, :mthcaldt=>:date, :datem, :mthret=>:ret, :mthcap))
+transform!(df_msf, :date => ByRow(year) => :datey)
 df_msf = innerjoin(df_msf, df_funda, on = [:gvkey, :datey], matchmissing=:notequal)
+
+# or go the other way: add permno to the Compustat file (all funda columns are kept)
+df_funda_permno = add_permno_to_funda(df_linktable, df_funda)
 ```
+`link_MSF` and `link_Funda` still work but are deprecated.
 
 ### Import Fama-French factors
 

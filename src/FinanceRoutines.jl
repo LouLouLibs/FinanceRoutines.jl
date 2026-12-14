@@ -68,8 +68,8 @@ export import_Funda
 export build_Funda!, build_Funda
 # -- Link
 export import_ccm_link
-export link_Funda
-export link_MSF
+export add_permno_to_funda, add_gvkey_to_msf
+export link_Funda, link_MSF    # deprecated
 
 # More practical functions
 export calculate_rolling_betas

@@ -90,7 +90,8 @@ build_Funda!(df_funda);
 
 ```julia
 df_linktable = FinanceRoutines.import_ccm_link(wrds_conn)
-df_msf = link_MSF(df_linktable, df_msf) # merge gvkey on monthly stock file
+df_msf = add_gvkey_to_msf(df_linktable, df_msf) # add gvkey to the monthly stock file
+transform!(df_msf, :date => ByRow(year) => :datey)
 # merge for a crsp/compustat merged file
 df_ccm = innerjoin(df_msf, df_funda, on = [:gvkey, :datey], matchmissing=:notequal)
 ```

@@ -160,7 +160,15 @@
             variables=["PPENT", "NAICSH"]) |>
             build_Funda(__; clean_cols=true)
 
-        df_msf_v2 = link_MSF(df_linktable, df_msf_v2) # merge gvkey on monthly stock file
+        # permno onto Compustat: every funda column survives (issue #22)
+        df_funda_permno = add_permno_to_funda(df_linktable, df_funda)
+        @test issubset(names(df_funda), names(df_funda_permno))
+        @test "permno" in names(df_funda_permno)
+        @test all(!ismissing, df_funda_permno.permno)
+        @test nrow(df_funda_permno) <= nrow(add_permno_to_funda(df_linktable, df_funda; keep_unmatched=true))
+
+        df_msf_v2 = add_gvkey_to_msf(df_linktable, df_msf_v2) # merge gvkey on monthly stock file
+        transform!(df_msf_v2, :date => ByRow(year) => :datey)
         @test @p df_msf_v2 |> unique(__, [:permno, :gvkey]) |>
             groupby(__, :permno) |> combine(__, nrow) |> __.nrow |> unique |>
             all( .<=(2) )
