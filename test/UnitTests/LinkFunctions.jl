@@ -50,6 +50,10 @@
     end
 
     @testset "add_gvkey_to_msf" begin
+        empty_linked = add_gvkey_to_msf(df_link, df_msf[1:0, :]; link_variables=[:linktype])
+        @test isempty(empty_linked)
+        @test propertynames(empty_linked) == [:permno, :date, :ret, :gvkey, :linktype]
+        @test eltype(empty_linked.gvkey) == Int
         # default keeps every CRSP row, gvkey missing where no valid link
         df = sortmsf(add_gvkey_to_msf(df_link, df_msf))
         @test names(df) == ["permno", "date", "ret", "gvkey"]
@@ -85,6 +89,25 @@
         df_f = sortfunda(add_permno_to_funda(df_link, rename(df_funda, :datadate => :fdate); date_col=:fdate) |>
             x -> rename(x, :fdate => :datadate))
         @test df_f.permno == sortfunda(add_permno_to_funda(df_link, df_funda)).permno
+    end
+
+    @testset "Missing dates are unmatched in both directions" begin
+        msf = DataFrame(permno=[10, 10], date=[missing, Date(2005,6,30)], ret=[.5, .1])
+        out = sort(add_gvkey_to_msf(df_link, msf; link_variables=[:linktype]), :ret)
+        @test isequal(out.gvkey, [1, missing])
+        @test isequal(out.linktype, ["LC", missing])
+        @test isequal(out.date, [Date(2005,6,30), missing])
+        @test add_gvkey_to_msf(df_link, msf; keep_unmatched=false).ret == [.1]
+        @test ismissing(msf.date[1])
+        funda = DataFrame(gvkey=[1, 2], obs_date=[missing, missing])
+        dropped = add_permno_to_funda(df_link, funda; date_col=:obs_date)
+        @test isempty(dropped) && propertynames(dropped) == [:gvkey, :obs_date, :permno]
+        kept = add_permno_to_funda(df_link, funda; date_col=:obs_date,
+            keep_unmatched=true, link_variables=[:linktype])
+        @test kept.gvkey == [1, 2]
+        @test all(ismissing, kept.permno) && all(ismissing, kept.linktype)
+        legacy = @test_deprecated link_MSF(df_link, msf)
+        @test isequal(sort(legacy, :ret).datey, [2005, missing])
     end
 
     @testset "deprecated link_Funda / link_MSF" begin

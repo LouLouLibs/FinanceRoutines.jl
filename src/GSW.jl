@@ -81,23 +81,15 @@ end
 
 # Convenience constructors
 """
-    GSWParameters(row::DataFrameRow)
+    GSWParameters(row::Union{DataFrameRow, NamedTuple})
 
-Create GSWParameters from a DataFrame row containing BETA0, BETA1, BETA2, BETA3, TAU1, TAU2 columns.
-Handles missing values (including -999 flags) gracefully.
+Read the six GSW parameters using the same missing-value codes as the Fed importer.
+Missing core parameters yield `missing`. Missing BETA3 or TAU2 selects the three-factor model.
 """
-function GSWParameters(row::DataFrameRow)
-    return GSWParameters(row.BETA0, row.BETA1, row.BETA2, row.BETA3, row.TAU1, row.TAU2)
-end
-
-"""
-    GSWParameters(row::NamedTuple)
-
-Create GSWParameters from a NamedTuple containing the required fields.
-Handles missing values (including -999 flags) gracefully.
-"""
-function GSWParameters(row::NamedTuple)
-    return GSWParameters(row.BETA0, row.BETA1, row.BETA2, row.BETA3, row.TAU1, row.TAU2)
+function GSWParameters(row::Union{DataFrameRow, NamedTuple})
+    return GSWParameters(_safe_parse_float(row.BETA0), _safe_parse_float(row.BETA1),
+                         _safe_parse_float(row.BETA2), _safe_parse_float(row.BETA3),
+                         _safe_parse_float(row.TAU1), _safe_parse_float(row.TAU2))
 end
 
 
@@ -307,6 +299,9 @@ function _safe_parse_float(value)
     end
 end
 
+# Use the same gap limit in the import warning and in daily return calculations.
+const _GSW_DAILY_GAP = Day(7)
+
 """
     _validate_gsw_data(df)
 
@@ -336,9 +331,9 @@ function _validate_gsw_data(df::DataFrame)
     # Check date continuity (warn if there are large gaps)
     if nrow(df) > 1
         date_diffs = diff(df.date)
-        large_gaps = findall(x -> x > Day(7), date_diffs)
+        large_gaps = findall(x -> x > _GSW_DAILY_GAP, date_diffs)
         if !isempty(large_gaps)
-            @warn "Found $(length(large_gaps)) gaps larger than 7 days in the data"
+            @warn "Found $(length(large_gaps)) gaps larger than $_GSW_DAILY_GAP in the data"
         end
     end
 end
@@ -386,9 +381,9 @@ with the GSW parameter estimates. Automatically handles 3-factor vs 4-factor mod
 - `β₀::Real`: Level parameter (BETA0)
 - `β₁::Real`: Slope parameter (BETA1) 
 - `β₂::Real`: Curvature parameter (BETA2)
-- `β₃::Real`: Second curvature parameter (BETA3) - set to 0 or missing for 3-factor model
+- `β₃::Union{Real,Missing}`: Second curvature parameter (BETA3) - set to 0 or missing for 3-factor model
 - `τ₁::Real`: First decay parameter 
-- `τ₂::Real`: Second decay parameter - can equal τ₁ for 3-factor model
+- `τ₂::Union{Real,Missing}`: Second decay parameter - can equal τ₁ for 3-factor model
 
 # Returns
 - `Float64`: Yield in percent (e.g., 5.0 for 5%)
@@ -412,15 +407,16 @@ yield = gsw_yield(10.0, 5.0, -2.0, 1.5, 0.0, 2.5, 2.5)
 - Function is vectorizable: use `gsw_yield.(maturities, β₀, β₁, β₂, β₃, τ₁, τ₂)`
 """
 function gsw_yield(maturity::Real, 
-    β₀::Real, β₁::Real, β₂::Real, β₃::Real, τ₁::Real, τ₂::Real)
+    β₀::Real, β₁::Real, β₂::Real, β₃::Union{Real,Missing}, τ₁::Real, τ₂::Union{Real,Missing})
     
     # Input validation
     if maturity <= 0
         throw(ArgumentError("Maturity must be positive, got $maturity"))
     end
 
-    # For 3-factor model compatibility: if β₃ is 0 or very small, skip the fourth term
-    use_four_factor = abs(β₃) > 1e-10 && τ₂ > 0
+    τ₁ > 0 || throw(ArgumentError("First decay parameter τ₁ must be positive"))
+    ismissing(τ₂) || τ₂ > 0 || throw(ArgumentError("Second decay parameter τ₂ must be positive"))
+    use_four_factor = !ismissing(β₃) && !ismissing(τ₂) && abs(β₃) > 1e-10
     
     # Nelson-Siegel-Svensson formula
     t = Float64(maturity)
@@ -483,9 +479,9 @@ Computes the price of a zero-coupon bond using the yield derived from GSW parame
 - `β₀::Real`: Level parameter (BETA0)
 - `β₁::Real`: Slope parameter (BETA1)
 - `β₂::Real`: Curvature parameter (BETA2) 
-- `β₃::Real`: Second curvature parameter (BETA3)
+- `β₃::Union{Real,Missing}`: Second curvature parameter (BETA3)
 - `τ₁::Real`: First decay parameter 
-- `τ₂::Real`: Second decay parameter
+- `τ₂::Union{Real,Missing}`: Second decay parameter
 - `face_value::Real`: Face value of the bond (default: 1.0)
 
 # Returns
@@ -508,7 +504,7 @@ price = gsw_price(1.0, 5.0, -2.0, 1.5, 0.8, 2.5, 0.5, face_value=1000.0)
 - Yield is converted from percentage to decimal for calculation
 - Function is vectorizable: use `gsw_price.(maturities, β₀, β₁, β₂, β₃, τ₁, τ₂)`
 """
-function gsw_price(maturity::Real, β₀::Real, β₁::Real, β₂::Real, β₃::Real, τ₁::Real, τ₂::Real; 
+function gsw_price(maturity::Real, β₀::Real, β₁::Real, β₂::Real, β₃::Union{Real,Missing}, τ₁::Real, τ₂::Union{Real,Missing};
                    face_value::Real = 1.0)
     
     # Input validation
@@ -583,7 +579,7 @@ fwd_rate = gsw_forward_rate(2.0, 3.0, 5.0, -2.0, 1.5, 0.8, 2.5, 0.5)
 ```
 """
 function gsw_forward_rate(maturity₁::Real, maturity₂::Real, 
-    β₀::Real, β₁::Real, β₂::Real, β₃::Real, τ₁::Real, τ₂::Real)
+    β₀::Real, β₁::Real, β₂::Real, β₃::Union{Real,Missing}, τ₁::Real, τ₂::Union{Real,Missing})
     
     if maturity₁ <= 0 || maturity₂ <= maturity₁
         throw(ArgumentError("Must have 0 < maturity₁ < maturity₂, got maturity₁=$maturity₁, maturity₂=$maturity₂"))
@@ -644,7 +640,7 @@ maturities = [0.25, 0.5, 1, 2, 5, 10, 30]
 yields = gsw_yield_curve(maturities, 5.0, -2.0, 1.5, 0.8, 2.5, 0.5)
 ```
 """
-function gsw_yield_curve(maturities::AbstractVector{<:Real}, β₀::Real, β₁::Real, β₂::Real, β₃::Real, τ₁::Real, τ₂::Real)
+function gsw_yield_curve(maturities::AbstractVector{<:Real}, β₀::Real, β₁::Real, β₂::Real, β₃::Union{Real,Missing}, τ₁::Real, τ₂::Union{Real,Missing})
     return gsw_yield.(maturities, β₀, β₁, β₂, β₃, τ₁, τ₂)
 end
 
@@ -691,7 +687,7 @@ maturities = [0.25, 0.5, 1, 2, 5, 10, 30]
 prices = gsw_price_curve(maturities, 5.0, -2.0, 1.5, 0.8, 2.5, 0.5)
 ```
 """
-function gsw_price_curve(maturities::AbstractVector{<:Real}, β₀::Real, β₁::Real, β₂::Real, β₃::Real, τ₁::Real, τ₂::Real; 
+function gsw_price_curve(maturities::AbstractVector{<:Real}, β₀::Real, β₁::Real, β₂::Real, β₃::Union{Real,Missing}, τ₁::Real, τ₂::Union{Real,Missing};
                         face_value::Real = 1.0)
     return gsw_price.(maturities, β₀, β₁, β₂, β₃, τ₁, τ₂, face_value=face_value)
 end
@@ -714,6 +710,7 @@ Calculate bond return between two periods using GSW parameters.
 
 Computes the return on a zero-coupon bond between two time periods by comparing
 the price today (with aged maturity) to the price in the previous period.
+At maturity the payoff is face value. Holding periods beyond maturity are rejected.
 
 # Arguments
 - `maturity::Real`: Original maturity of the bond in years
@@ -741,8 +738,8 @@ ret = gsw_return(5.0, 5.0, -2.0, 1.5, 0.8, 2.5, 0.5,
 ```
 """
 function gsw_return(maturity::Real, 
-                   β₀_t::Real, β₁_t::Real, β₂_t::Real, β₃_t::Real, τ₁_t::Real, τ₂_t::Real,
-                   β₀_t₋₁::Real, β₁_t₋₁::Real, β₂_t₋₁::Real, β₃_t₋₁::Real, τ₁_t₋₁::Real, τ₂_t₋₁::Real;
+                   β₀_t::Real, β₁_t::Real, β₂_t::Real, β₃_t::Union{Real,Missing}, τ₁_t::Real, τ₂_t::Union{Real,Missing},
+                   β₀_t₋₁::Real, β₁_t₋₁::Real, β₂_t₋₁::Real, β₃_t₋₁::Union{Real,Missing}, τ₁_t₋₁::Real, τ₂_t₋₁::Union{Real,Missing};
                    frequency::Symbol = :daily,
                    return_type::Symbol = :log,
                    holding_period::Union{Nothing, Real} = nothing)
@@ -762,8 +759,6 @@ function gsw_return(maturity::Real,
         throw(ArgumentError("return_type must be one of $valid_return_types, got $return_type"))
     end
     
-    # Handle missing values
-    
     # Time the bond ages between the two observations (years): the actual holding period when
     # given (add_returns! passes the gap between dates), else a fixed step for the frequency
     Δt = if !isnothing(holding_period)
@@ -779,8 +774,9 @@ function gsw_return(maturity::Real,
     
     # Calculate prices
     # P_t: Price today of bond with remaining maturity (maturity - Δt)
-    aged_maturity = max(maturity - Δt, 0.001)  # Avoid zero maturity
-    price_today = gsw_price(aged_maturity, β₀_t, β₁_t, β₂_t, β₃_t, τ₁_t, τ₂_t)
+    Δt <= maturity || throw(ArgumentError("holding_period exceeds the bond maturity"))
+    aged_maturity = maturity - Δt
+    price_today = iszero(aged_maturity) ? 1.0 : gsw_price(aged_maturity, β₀_t, β₁_t, β₂_t, β₃_t, τ₁_t, τ₂_t)
     
     # P_t₋₁: Price yesterday of bond with original maturity  
     price_previous = gsw_price(maturity, β₀_t₋₁, β₁_t₋₁, β₂_t₋₁, β₃_t₋₁, τ₁_t₋₁, τ₂_t₋₁)
@@ -886,8 +882,8 @@ short `risk_free_maturity` values with care, or subtract your own risk-free seri
 - `Float64`: Excess return (bond return - risk-free return)
 """
 function gsw_excess_return(maturity::Real,
-                          β₀_t::Real, β₁_t::Real, β₂_t::Real, β₃_t::Real, τ₁_t::Real, τ₂_t::Real,
-                          β₀_t₋₁::Real, β₁_t₋₁::Real, β₂_t₋₁::Real, β₃_t₋₁::Real, τ₁_t₋₁::Real, τ₂_t₋₁::Real;
+                          β₀_t::Real, β₁_t::Real, β₂_t::Real, β₃_t::Union{Real,Missing}, τ₁_t::Real, τ₂_t::Union{Real,Missing},
+                          β₀_t₋₁::Real, β₁_t₋₁::Real, β₂_t₋₁::Real, β₃_t₋₁::Union{Real,Missing}, τ₁_t₋₁::Real, τ₂_t₋₁::Union{Real,Missing};
                           risk_free_maturity::Real = 0.25,
                           frequency::Symbol = :daily,
                           return_type::Symbol = :log,
@@ -1087,13 +1083,14 @@ add_returns!(df, 5.0, frequency=:monthly, return_type=:arithmetic)
 # Notes
 - Each return runs from a lag observation to the row's date. The lag is the earlier row whose
   date is closest to one `frequency` period before:
-  - `:daily`: the previous row (Monday's return starts Friday, holidays are skipped)
+  - `:daily`: the previous valid observation within seven calendar days, skipping holidays
   - `:monthly`: about one month earlier. On month-end rows this is the previous month-end;
     on daily rows it gives rolling one-month returns
   - `:annual`: about one year earlier
-- The bond ages by the actual time between the two dates (days / 365.25)
-- The return is `missing` when there is no earlier row, when the closest one is more than half a
-  period away (a gap in the data), or when either row's parameters are missing
+- The bond ages by the actual time between the two dates (days / 365.25).
+  A holding period longer than the maturity gives `missing`.
+- Missing parameters or no eligible lag give `missing`. Monthly and annual observations
+  must be within half a period of the target date.
 """
 function add_returns!(df::DataFrame, maturity::Real; 
                      frequency::Symbol = :daily, 
@@ -1125,6 +1122,7 @@ function add_returns!(df::DataFrame, maturity::Real;
     # the bond ages by the actual time between the two dates
     col_name = Symbol(string(_maturity_to_column_name("ret", maturity)) * "_" * string(frequency))
     df[!, col_name] = _gsw_period_returns(df, frequency) do params_t, params_lag, Δt
+        Δt > maturity && return missing
         gsw_return(maturity, params_t, params_lag;
                    frequency=frequency, return_type=return_type, holding_period=Δt)
     end
@@ -1140,15 +1138,17 @@ end
 #
 # For each row, the lag observation is the EARLIER row whose date is closest to `date - period`
 # (period = 1 day, 1 month or 1 year). So:
-#   - daily: always the previous row (Monday → Friday, skipping holidays)
+#   - daily: the previous valid row within seven days (Monday → Friday, skipping holidays)
 #   - monthly on month-end rows: Feb 28 → Jan 31; monthly on daily rows: rolling one-month returns
-# If the closest earlier row is more than half a period from the target (a gap in the data) the
-# lag is 0 (no return). `dates` must be sorted and unique.
+# Monthly and annual lags tolerate half a period of drift. A lag of 0 means no return.
+# `dates` must be sorted and unique.
 function _gsw_lag_index(dates::AbstractVector{<:Date}, frequency::Symbol)
     n = length(dates)
     lag = zeros(Int, n)
     if frequency == :daily
-        lag[2:end] .= 1:(n - 1)
+        for i in 2:n
+            dates[i] - dates[i-1] <= _GSW_DAILY_GAP && (lag[i] = i - 1)
+        end
         return lag
     end
     period, tolerance = frequency == :monthly ? (Month(1), 15) : (Dates.Year(1), 183)
@@ -1168,13 +1168,14 @@ end
 
 # Apply `f(params_t, params_lag, holding_period_years)` to every row that has a lag observation
 function _gsw_period_returns(f, df::DataFrame, frequency::Symbol)
+    any(ismissing, df.date) && throw(ArgumentError("return calculations require non-missing dates"))
     allunique(df.date) ||
         throw(ArgumentError("return calculations need one row per date; found duplicate dates"))
     params = [GSWParameters(r) for r in eachrow(df)]
     # Lags are chosen among rows that have parameters: the Fed file keeps market holidays as
     # rows with missing parameters, and the day after a holiday should start from the day before it
     valid = findall(!ismissing, params)
-    lag = _gsw_lag_index(df.date[valid], frequency)
+    lag = _gsw_lag_index(disallowmissing(df.date[valid]), frequency)
     out = Vector{Union{Missing, Float64}}(missing, nrow(df))
     for (k, i) in enumerate(valid)
         lag[k] == 0 && continue
@@ -1229,6 +1230,7 @@ function add_excess_returns!(df::DataFrame, maturity::Real;
 
     excess_col = Symbol(string(_maturity_to_column_name("excess_ret", maturity)) * "_" * string(frequency))
     df[!, excess_col] = _gsw_period_returns(df, frequency) do params_t, params_lag, Δt
+        Δt > maturity && return missing
         gsw_excess_return(maturity, params_t, params_lag;
                           risk_free_maturity=risk_free_maturity,
                           frequency=frequency, return_type=return_type, holding_period=Δt)
@@ -1299,7 +1301,7 @@ curve = gsw_curve_snapshot(5.0, -2.0, 1.5, 0.8, 2.5, 0.5,
                           maturities=[0.5, 1, 3, 5, 7, 10, 20, 30])
 ```
 """
-function gsw_curve_snapshot(β₀::Real, β₁::Real, β₂::Real, β₃::Real, τ₁::Real, τ₂::Real;
+function gsw_curve_snapshot(β₀::Real, β₁::Real, β₂::Real, β₃::Union{Real,Missing}, τ₁::Real, τ₂::Union{Real,Missing};
                            maturities::AbstractVector = [0.25, 0.5, 1, 2, 5, 10, 30])
     
     yields = gsw_yield_curve(maturities, β₀, β₁, β₂, β₃, τ₁, τ₂)

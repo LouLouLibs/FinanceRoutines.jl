@@ -16,7 +16,7 @@ using FlexiJoins: by_key, by_pred
 import GLM: coef, lm
 import IntervalSets:(..)
 import LibPQ: LibPQ, LibPQ.execute, LibPQ.Connection
-import LinearAlgebra: I, Symmetric, cholesky!, issuccess, ldiv!, opnorm, qr
+import LinearAlgebra: ColumnNorm, I, Symmetric, cholesky!, issuccess, ldiv!, opnorm, qr
 import Missings: Missings, missing, disallowmissing
 import PeriodicalDates: MonthlyDate
 import Roots

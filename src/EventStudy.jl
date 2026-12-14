@@ -69,8 +69,12 @@ results = event_study(events, df; model=:mean_adjusted)
 - **Experimental:** this function has not been extensively validated against established
   event study implementations. Verify results independently before relying on them.
 - Windows count observations (trading days for daily data), not calendar days
+- Each ID and date pair in `returns` must be unique. Duplicates raise an `ArgumentError`.
 - `returns` is sorted by (id, date) internally when it isn't already
-- Events with insufficient estimation window data are included with `missing` CAR/BHAR
+- Rows without an ID or date are ignored. Only finite return/benchmark pairs contribute.
+- Market adjustment only needs the event window. Mean adjustment needs 10 estimation
+  observations and the market model needs 30 pairs with a varying market return.
+  Unestimable events have `missing` CAR/BHAR and zero observations.
 """
 function event_study(events::AbstractDataFrame, returns::AbstractDataFrame;
     event_window::Tuple{Int,Int}=(-10, 10),
@@ -101,7 +105,11 @@ function event_study(events::AbstractDataFrame, returns::AbstractDataFrame;
     # Only the needed columns, without copying; sort only when the input isn't sorted already
     needed = model == :mean_adjusted ? [id_col, date_col, ret_col] : [id_col, date_col, ret_col, market_col]
     rets = select(returns, needed; copycols=false)
+    if any(ismissing, rets[!, date_col]) || any(ismissing, rets[!, id_col])
+        rets = subset(rets, date_col => ByRow(!ismissing), id_col => ByRow(!ismissing))
+    end
     issorted(rets, [id_col, date_col]) || (rets = sort(rets, [id_col, date_col]))
+    _check_sorted_keys(rets[!, id_col], rets[!, date_col], "return")
     returns_by_id = groupby(rets, id_col)
 
     n_events = nrow(events)
@@ -110,6 +118,7 @@ function event_study(events::AbstractDataFrame, returns::AbstractDataFrame;
     nobs_vec = zeros(Int, n_events)
 
     for (i, row) in enumerate(eachrow(events))
+        (ismissing(row[id_col]) || ismissing(row[event_date_col])) && continue
         key = (row[id_col],)
         haskey(returns_by_id, key) || continue
         entity_rets = returns_by_id[key]
@@ -121,9 +130,8 @@ function event_study(events::AbstractDataFrame, returns::AbstractDataFrame;
 
         ew_start, ew_end = event_idx + event_window[1], event_idx + event_window[2]
         est_start, est_end = event_idx + estimation_window[1], event_idx + estimation_window[2]
-        if ew_start < 1 || ew_end > nrow(entity_rets) || est_start < 1 || est_end > nrow(entity_rets)
-            continue
-        end
+        (ew_start < 1 || ew_end > nrow(entity_rets)) && continue
+        model != :market_adjusted && (est_start < 1 || est_end > nrow(entity_rets)) && continue
 
         ew_rets = entity_rets[ew_start:ew_end, ret_col]
         benchmark = _normal_returns(model, entity_rets, ew_start, ew_end, est_start, est_end,
@@ -148,10 +156,11 @@ end
 function _car_bhar(ew_rets, benchmark)
     car, gross_r, gross_b, n = 0.0, 1.0, 1.0, 0
     for (r, b) in zip(ew_rets, benchmark)
-        (ismissing(r) || ismissing(b)) && continue
-        car += r - b
-        gross_r *= 1 + r
-        gross_b *= 1 + b
+        (_finite_value(r) && _finite_value(b)) || continue
+        ri, bi = Float64(r), Float64(b)
+        car += ri - bi
+        gross_r *= 1.0 + ri
+        gross_b *= 1.0 + bi
         n += 1
     end
     return n == 0 ? (missing, missing, 0) : (car, gross_r - gross_b, n)
@@ -166,7 +175,7 @@ function _normal_returns(model::Symbol, entity_rets, ew_start, ew_end, est_start
         return entity_rets[ew_start:ew_end, market_col]
 
     elseif model == :mean_adjusted
-        valid_est = collect(skipmissing(entity_rets[est_start:est_end, ret_col]))
+        valid_est = [Float64(r) for r in entity_rets[est_start:est_end, ret_col] if _finite_value(r)]
         length(valid_est) < 10 && return missing
         return fill(mean(valid_est), ew_end - ew_start + 1)
 
@@ -175,13 +184,14 @@ function _normal_returns(model::Symbol, entity_rets, ew_start, ew_end, est_start
         est_mkt = entity_rets[est_start:est_end, market_col]
 
         # Need non-missing pairs for OLS
-        valid = .!ismissing.(est_rets) .& .!ismissing.(est_mkt)
+        valid = _finite_value.(est_rets) .& _finite_value.(est_mkt)
         count(valid) < 30 && return missing
 
         y = Float64.(est_rets[valid])
         x = Float64.(est_mkt[valid])
 
         # OLS: y = α + β*x
+        all(==(first(x)), x) && return missing
         x_mean, y_mean = mean(x), mean(y)
         β = sum((x .- x_mean) .* (y .- y_mean)) / sum((x .- x_mean) .^ 2)
         α = y_mean - β * x_mean

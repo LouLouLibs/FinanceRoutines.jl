@@ -61,7 +61,7 @@ daily_ff = import_FF3(frequency=:daily)
 - Data is sourced directly from Kenneth French's data library at Dartmouth
 - Monthly and annual data excludes the daily/monthly breakdowns respectively
 - Date formats are automatically parsed to appropriate Julia date types
-- Missing values are filtered out from the datasets
+- Source codes -99.99 and -999 become missing. Daily rows without the first factor are dropped
 - Requires internet connection to download data
 - Factor returns are in **percent**, as published (`0.53` means 0.53%). CRSP returns are
   decimals: divide by 100 before combining them
@@ -124,6 +124,19 @@ end
 
 
 # --------------------------------------------------------------------------------------------------
+# French's published numeric missing codes occur in padded fields at every frequency.
+function _ff_table(buffer, col_names; types=nothing)
+    df = DataFrame(CSV.File(buffer; header=false, delim=",", ntasks=1, types=types))
+    rename!(df, col_names)
+    for col in col_names[2:end]
+        values = df[!, col]
+        if any(x -> !ismissing(x) && x in (-99.99, -999), values)
+            df[!, col] = replace(values, -99.99 => missing, -999 => missing)
+        end
+    end
+    return df
+end
+
 function _parse_ff_annual(zip_file; types=nothing,
     col_names=[:datey, :mktrf, :smb, :hml, :rf])
 
@@ -157,8 +170,7 @@ function _parse_ff_annual(zip_file; types=nothing,
     end
 
     lines_buffer = IOBuffer(join(lines, "\n"))
-    return CSV.File(lines_buffer, header=false, delim=",", ntasks=1, types=types) |> DataFrame |>
-           df -> rename!(df, col_names)
+    return _ff_table(lines_buffer, col_names; types=types)
 end
 # --------------------------------------------------------------------------------------------------
 
@@ -174,8 +186,7 @@ function _parse_ff_daily(zip_file; col_names)
     isempty(data_lines) && error("No daily data rows found in file")
 
     buffer = IOBuffer(join(data_lines, "\n"))
-    return CSV.File(buffer, header=false, delim=",") |> DataFrame |>
-           df -> rename!(df, col_names)
+    return _ff_table(buffer, col_names)
 end
 # --------------------------------------------------------------------------------------------------
 
@@ -219,8 +230,7 @@ function _parse_ff_monthly(zip_file; types=nothing,
     # Create IOBuffer with header + data
     buffer = IOBuffer(join(data_lines, "\n"))
 
-    return CSV.File(buffer, header=false, delim=",", ntasks=1, types=types) |> DataFrame |>
-           df -> rename!(df, col_names)
+    return _ff_table(buffer, col_names; types=types)
 
 end
 # --------------------------------------------------------------------------------------------------

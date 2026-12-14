@@ -27,6 +27,9 @@
     @test haskey(report, :duplicate_keys)
     @test report[:duplicate_keys] == 1  # one duplicate (permno=1, date=2020-02-01)
 
+    @test diagnose(df; id_col=:auto)[:duplicate_keys] == 1
+    @test diagnose(rename!(copy(df), :permno => :gvkey); id_col=:auto)[:duplicate_keys] == 1
+
     # Suspicious values
     @test haskey(report, :suspicious_values)
     # impossible (< -100%) and large (> +100%) returns are reported separately (issue #46)

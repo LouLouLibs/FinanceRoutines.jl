@@ -40,7 +40,7 @@ If you don't want to add a new registry, you can install it directly from github
 First import the monthly stock file and the compustat funda file
 ```julia
 using FinanceRoutines
-using DataFrames
+using DataFrames, Dates
 
 # Set up a wrds connection (requires your WRDS credentials)
 wrds_conn = FinanceRoutines.open_wrds_pg()
@@ -136,13 +136,12 @@ See the [doc](https://louloulibs.github.io/FinanceRoutines.jl/) and tests for mo
 ### Portfolio returns
 
 ```julia
-# Equal-weighted portfolio returns by date
-df_ew = calculate_portfolio_returns(df_msf, :ret, :datem; weighting=:equal)
+# Use the adjusted CIZ returns created above, before any potentially one-to-many links.
+df_ew = calculate_portfolio_returns(df_msf_v2, :mthret_adj, :datem; weighting=:equal)
 
-# Value-weighted by last month's market cap (weights must be known at the start of the month:
-# :l1m_mktcap from build_MSF!, or :mthprevcap from import_MSF_v2), grouped by size quintile
-df_vw = calculate_portfolio_returns(df_msf, :ret, :datem;
-    weighting=:value, weight_col=:l1m_mktcap, groups=:size_quintile)
+# Weight each return by the previous month's market capitalization.
+df_vw = calculate_portfolio_returns(df_msf_v2, :mthret_adj, :datem;
+    weighting=:value, weight_col=:mthprevcap)
 ```
 
 ### Data diagnostics
@@ -160,9 +159,10 @@ report[:columns_checked]    # which columns were used
 > **Note:** `event_study` is experimental and has not been extensively validated against established implementations. Use with caution and verify results independently.
 
 ```julia
-events = DataFrame(permno=[10001, 10002], event_date=[Date("2010-06-15"), Date("2011-03-20")])
+events = DataFrame(permno=[10001, 10002], event_date=[Date("2010-06-15"), Date("2011-03-21")])
 
 # daily returns plus the total market return (FF factors are excess returns, in percent)
+df_dsf_v2 = import_DSF_v2(wrds_conn; date_range=(Date(2009, 1, 1), Date(2011, 6, 30)))
 ff = import_FF3(frequency=:daily)
 transform!(ff, [:mktrf, :rf] => ((m, rf) -> (m .+ rf) ./ 100) => :mkt)
 df = leftjoin(select(df_dsf_v2, :permno, :dlycaldt => :date, :dlyret => :ret),

@@ -133,14 +133,24 @@
     y_pct = X_pct * [0.5, 0.01, -0.02] .+ randn(500)
     @test max_abs_diff(calculate_rolling_betas(X_pct, y_pct), betas_per_window_qr(X_pct, y_pct)) < 1e-12
 
-    # perfectly collinear windows fall back to QR on the window, as before
+    # A duplicate factor leaves the coefficients unidentified until it diverges.
     x_c = randn(200)
     X_c = [ones(200) x_c [t <= 100 ? x_c[t] : randn() for t in 1:200]]
     y_c = X_c[:, 1:2] * [0.1, 0.5] .+ 0.01 .* randn(200)
     β_c = calculate_rolling_betas(X_c, y_c)
-    β_c_ref = betas_per_window_qr(X_c, y_c)
-    @test isequal(β_c[60:100, :], β_c_ref[60:100, :])
-    @test max_abs_diff(β_c[160:end, :], β_c_ref[160:end, :]) < 1e-10
+    @test all(ismissing, β_c[60:100, :])
+    β_c_ref = betas_per_window_qr(X_c[101:end, :], y_c[101:end])
+    @test max_abs_diff(β_c[160:end, :], β_c_ref[60:end, :]) < 1e-10
+
+    β_zero = calculate_rolling_betas([ones(4) [0., 0., 0., 1.]], [1., 2., 3., 4.]; window=3)
+    @test all(ismissing, β_zero[3, :])
+    @test β_zero[4, :] ≈ [2.5, 1.5]
+    β_scale = calculate_rolling_betas(reshape([1e8, 2., 1., 1.], :, 1), [0., 2., 1., 1.]; window=3)
+    @test β_scale[end, 1] ≈ 1
+    for bad in (NaN, Inf, 1e18)
+        β = calculate_rolling_betas(ones(4, 1), [bad, 1., 1., 1.]; window=3)
+        @test β[end, 1] ≈ 1
+    end
 
     # windows with too few complete rows stay missing
     y_sparse = Vector{Union{Missing, Float64}}(y_pct)

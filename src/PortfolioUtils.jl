@@ -25,7 +25,7 @@ Calculate portfolio returns from individual stock returns.
 
 # Returns
 - `DataFrame`: Portfolio returns by date (and group if specified), with column `:port_ret`.
-  `missing` when a group has no non-missing return (or, value-weighted, no positive weight).
+  `missing` when a group has no finite return (or no finite return with a positive finite weight).
 
 # Examples
 ```julia
@@ -77,11 +77,11 @@ function _equal_weighted_mean(r)
     total = 0.0
     n = 0
     for ri in r
-        ismissing(ri) && continue
-        total += ri
+        _finite_value(ri) || continue
+        total += Float64(ri)
         n += 1
     end
-    return n > 0 ? total / n : missing
+    return n > 0 && isfinite(total) ? total / n : missing
 end
 
 function _value_weighted_mean(r, w)
@@ -89,10 +89,12 @@ function _value_weighted_mean(r, w)
     weight_total = 0.0
     @inbounds for i in eachindex(r, w)
         ri, wi = r[i], w[i]
-        (ismissing(ri) || ismissing(wi) || !(wi > 0)) && continue
-        weighted_total += ri * wi
-        weight_total += wi
+        (_finite_value(ri) && _finite_value(wi) && wi > 0) || continue
+        weighted_total += Float64(ri) * Float64(wi)
+        weight_total += Float64(wi)
     end
-    return weight_total > 0 ? weighted_total / weight_total : missing
+    weight_total > 0 && isfinite(weight_total) || return missing
+    result = weighted_total / weight_total
+    return isfinite(result) ? result : missing
 end
 # --------------------------------------------------------------------------------------------------

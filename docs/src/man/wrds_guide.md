@@ -67,7 +67,10 @@ build_MSF_v2!(df_msf; verbose = true)
 | `:partial` | `mthret` kept; delisting return incomplete | 114 |
 | `:unavailable` | `mthret` kept; no delisting return exists | 111 |
 
-To use only what CRSP reports, with no imputation:
+A G valuation can arrive after month-end. Treat the adjustment as an ex-post return
+and check when the valuation became available before using it as a signal.
+Use `mthret` directly for CRSP's reported series. To disable imputation while keeping
+known G adjustments, use the following call.
 
 ```julia
 build_MSF_v2!(df_msf; missing_delisting_return = nothing)
@@ -80,6 +83,17 @@ Both CIZ imports keep US common stocks listed on the NYSE, AMEX or NASDAQ and ac
 pass `common_stock_only = false` for every security (ETFs, ADRs, ...). The daily file is downloaded
 in permno ranges of about `rows_per_chunk` rows (5 million by default) and returned sorted by
 `permno` and `dlycaldt`.
+
+The default trading-status filter applies on the observation date. It can drop a
+holding that was eligible at formation and subsequently suspended. To follow existing
+positions, use `common_stock_only=false` and apply eligibility at formation.
+
+For legacy data, request `variables=["siccd", "dlstdt", "dlpdt", "dlamt"]` in
+`import_MSF`. Use the date-matched `siccd` for historical classifications because
+the header `hsiccd` can reflect later changes. Keep `trim_cols=false` to inspect the
+delisting fields. When `dlamt` is nonzero and `dlpdt <= dlstdt`, monthly `dlret`
+can represent a partial-month trading return. Check those observations before
+applying a separate delisting loss. The package keeps its usual compounding rule.
 
 Numeric columns come back as `Float64` (Postgres `NUMERIC` is no longer read as `Decimal`), so the
 `clean_cols` option of the build functions is only needed for data downloaded with older versions.
@@ -102,7 +116,8 @@ df_msf = add_gvkey_to_msf(df_linktable, df_msf) # add gvkey to the monthly stock
 # merge without look-ahead (Fama-French timing): accounting data for the fiscal year ending in
 # calendar year t is matched to returns from July of t+1 to June of t+2
 transform!(df_funda, :datadate => ByRow(d -> year(d) + 1) => :link_year)
-transform!(df_msf, :date => ByRow(d -> month(d) >= 7 ? year(d) : year(d) - 1) => :link_year)
+stock_date = :mthcaldt in propertynames(df_msf) ? :mthcaldt : :date
+transform!(df_msf, stock_date => ByRow(d -> month(d) >= 7 ? year(d) : year(d) - 1) => :link_year)
 df_ccm = innerjoin(df_msf, df_funda, on = [:gvkey, :link_year], matchmissing=:notequal)
 ```
 

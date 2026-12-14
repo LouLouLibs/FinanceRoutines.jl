@@ -1,6 +1,6 @@
 @testset verbose=true "WRDS tests ... downloads and build" begin
 
-    import Dates: Date, year, day
+    import Dates: Date, year, month, day
     import LibPQ: Connection, execute
     import Tables: columntable
 
@@ -234,10 +234,14 @@
             groupby(__, :permno) |> combine(__, nrow) |> __.nrow |> unique |>
             all( .<=(2) )
 
-        df_ccm = innerjoin(df_msf_v2, df_funda, on = [:gvkey, :datey], matchmissing=:notequal)
-        @test @p df_msf_v2 |> unique(__, [:permno, :gvkey, :date, :datey]) |>
-            groupby(__, [:permno, :datey]) |> combine(__, nrow) |> __.nrow |> unique |>
-            all( .<=(12) )
+        transform!(df_msf_v2, :date => ByRow(d -> year(d) - (month(d) < 7)) => :link_year)
+        transform!(df_funda, :datadate => ByRow(d -> year(d) + 1) => :link_year)
+        df_ccm = innerjoin(df_msf_v2, df_funda, on=[:gvkey, :link_year],
+            matchmissing=:notequal, makeunique=true, validate=(false, true))
+        @test nrow(df_ccm) > 0
+        @test nrow(unique(df_ccm, [:permno, :date, :gvkey])) == nrow(df_ccm)
+        @test all(Date(year(r.datadate) + 1, 7, 1) <= r.date < Date(year(r.datadate) + 2, 7, 1)
+                  for r in eachrow(df_ccm))
 
         @test all(map(s -> s in names(df_ccm), lowercase.(["PPENT", "NAICSH"])))
 

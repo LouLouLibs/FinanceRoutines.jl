@@ -28,7 +28,7 @@ credentials when `user` is empty), passes every other keyword through, and close
 - `date_range::Tuple{Date, Date}`: A tuple of dates to select data (limits the download size)
 - `variables::Vector{String}`: A vector of String of additional variable to include in the download
 - `filter_variables::Union{Nothing,AbstractDict}`: keep rows where each column equals the given
-  value (or is missing); default `Dict(:CURCD => "USD")`. Pass `nothing` to keep all rows
+  value (or is missing); default `Dict(:CURCD => "USD")`. Pass `nothing` to disable extra filters. Unknown filter names are errors.
 - `user::String`: username to log into the WRDS cli; default to ask user for authentication
 - `password::String`: password to log into the WRDS cli
 
@@ -47,10 +47,13 @@ function import_Funda(wrds_conn::WRDSConnection;
         "AT", "LT", "SALE", "EBITDA", "CAPX", "NI", "DV", "CEQ", "CEQL", "SEQ",
         "TXDITC", "TXP", "TXDB", "ITCB", "DVT", "PSTK", "PSTKL", "PSTKRV"]
     !isnothing(variables) && append!(var_funda, uppercase.(variables))
-    !isnothing(filter_variables) && append!(var_funda, uppercase.(string.(keys(filter_variables))))
+    filters = isnothing(filter_variables) ? String[] : uppercase.(string.(keys(filter_variables)))
 
     # Validate variables against actual schema (falls back to hardcoded list)
     valid_cols = _get_funda_columns(wrds_conn)
+    invalid = setdiff(filters, valid_cols)
+    isempty(invalid) || throw(ArgumentError("Unknown comp.funda filter columns: $(join(invalid, ", "))"))
+    append!(var_funda, filters)
     var_check = setdiff(var_funda, valid_cols)
     !isempty(var_check) && (@warn "Queried variables not in comp.funda: $(join(var_check, ", "))")
     filter!(in(valid_cols), var_funda)
@@ -62,7 +65,6 @@ function import_Funda(wrds_conn::WRDSConnection;
     if !isnothing(filter_variables)
         for (key, value) in filter_variables
             col = uppercase(string(key))
-            col in valid_cols || continue    # already warned about above
             push!(filter_values, value)
             push!(filter_sql, "AND ($col = \$$(2 + length(filter_values)) OR $col IS NULL)")
         end
@@ -165,20 +167,23 @@ end
 
 
 # ------------------------------------------------------------------------------------------
-# Session cache for funda columns — queried once per session, falls back to hardcoded list
-const _funda_columns_cache = Ref{Union{Nothing,Vector{String}}}(nothing)
+# Session cache for funda columns — reuse only for the same connection, falls back to hardcoded list
+const _funda_columns_cache = Ref{Union{Nothing,Tuple{WeakRef,Vector{String}}}}(nothing)
 
 """
     _get_funda_columns(wrds_conn) -> Vector{String}
 
 Get valid column names for comp.funda. Queries the schema at runtime and caches
-for the session. Falls back to the hardcoded `compd_funda` list on error.
+for the current connection. Falls back to the hardcoded `compd_funda` list on error.
 """
 function _get_funda_columns(wrds_conn)
-    isnothing(_funda_columns_cache[]) || return _funda_columns_cache[]
+    cached = _funda_columns_cache[]
+    if !isnothing(cached) && cached[1].value === wrds_conn
+        return cached[2]
+    end
     try
         cols = _get_postgres_columns("comp", "funda"; wrds_conn=wrds_conn)
-        _funda_columns_cache[] = cols
+        _funda_columns_cache[] = (WeakRef(wrds_conn), cols)
         return cols
     catch e
         @warn "Could not query comp.funda schema, using hardcoded variable list" exception=(e, catch_backtrace())

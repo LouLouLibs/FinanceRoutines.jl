@@ -1,5 +1,42 @@
 # FinanceRoutines.jl Changelog
 
+## v0.6.2
+
+### Changes that can affect results
+- The default rolling beta estimator returns `missing` for rank-deficient windows and
+  rebuilds its sums when a dominant observation leaves. Rolling regressions, portfolio
+  returns and event studies skip nonfinite observations.
+- Market-adjusted events need only the event window. A constant market series in the
+  estimation window leaves market-model CAR and BHAR missing. Missing event keys
+  yield no estimate. Duplicate return rows for a given ID and date raise an error.
+  Return calculations promote inputs before arithmetic.
+- GSW returns use face value at maturity. Longer holding periods raise an error in
+  scalar calls and give `missing` in DataFrame calculations. Scalar curves now accept
+  missing optional factors and require positive decay parameters when supplied.
+  Daily returns and excess returns are missing across gaps longer than seven calendar
+  days. GSW row constructors recognize the same missing codes as the importer.
+- `bond_yield_excel` rejects negative coupons and uses the simple-interest formula
+  for a single remaining coupon. It errors if the day count leaves no discount days.
+  `bond_yield` continues to accept negative coupons. Both support negative yields.
+- SIZ uses a reported `dlret` even without a code. CIZ can adjust G months from
+  `delret` alone and impute eligible M months from the action and reason alone.
+  The WRDS guide explains the timing and partial-month caveats.
+- French factor files now interpret -99.99 and -999 as missing values.
+
+### Import and API fixes
+- Monthly CRSP imports reject joins that duplicate returns. Empty monthly inputs
+  and empty input tables for CCM linking retain their output columns. CCM links
+  treat missing observation dates as unmatched and honor `keep_unmatched`.
+- `build_MSF!` widens integer prices and shares before calculating market cap.
+- Legacy `import_MSF` accepts `dlstdt`, `dlpdt` and `dlamt` in `variables`.
+  `build_MSF!` retains a requested historical `siccd` when trimming.
+- `import_Funda` errors on unknown filter columns. Schema caching is scoped to the
+  connection. WRDS queries release their results after conversion.
+- CRSP imports with `logging_level` support `:debug`, `:info` and `:none`.
+  `diagnose(id_col=:auto)` detects `permno` or `gvkey`.
+- Compatibility note for v0.6.0 users — `bond_yield` has required `method=:brent`
+  since that release. Other method names throw an error.
+
 ## v0.6.1
 
 ### Fixes
