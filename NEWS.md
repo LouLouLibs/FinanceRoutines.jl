@@ -1,5 +1,94 @@
 # FinanceRoutines.jl Changelog
 
+## v0.6.0
+
+This release fixes the issues found in a full code review (#37–#57). Several definitions change,
+so results can differ from v0.5: read the breaking changes before upgrading.
+
+### Breaking changes
+- **WRDS numeric columns are `Float64`** (#52). Postgres `NUMERIC` columns were read as
+  `Decimals.Decimal`; they now come back as `Float64`, which is about 24 times faster to parse and 7
+  times smaller in memory. Values are unchanged (checked against v0.5.3 on 2000–2001 data).
+  `clean_cols=true` is only needed for data downloaded with older versions.
+- **Legacy delisting returns compound** (#38). `build_MSF!` computes
+  `ret_adj = (1 + coalesce(ret, 0)) * (1 + dlret) - 1` instead of replacing `ret` with `dlret`.
+  When `dlret` is missing, only performance-related delistings (500, 520, 551–574, 580, 584) are
+  imputed, through the new `missing_delisting_return` keyword (default `-0.30`, `nothing` to
+  disable). Mergers and exchange moves keep `ret` instead of getting −100%. On 2000–2001, compounded
+  SIZ returns match CIZ on 188 of 212 delisting months, against 6 before.
+- **CIZ delisting months with no trading return** (#51). In `build_MSF_v2!`, a `G` or `M` month with
+  a missing `mthret` now gets the delisting return instead of `missing`, consistent with its
+  `:delret` / `:imputed` label.
+- **Legacy `import_MSF` universe** (#40). The exchange filter is `exchcd ∈ (1, 2, 3)`, so halted
+  (−2), suspended (−1) and off-exchange (0) months are dropped. They were kept before.
+- **`import_DSF_v2` returns common stocks only** (#50), the same universe as `import_MSF_v2`. Pass
+  `common_stock_only=false` to both functions to keep every security.
+- **`event_study`** (#49). `market_col` defaults to `:mkt`, the total market return; the old
+  default `:mktrf` is an excess return, which put the risk-free rate into market-adjusted abnormal
+  returns. Pass `market_col=:mktrf` for the old behavior. BHAR is now
+  `prod(1 + r) - prod(1 + benchmark)` rather than compounded abnormal returns.
+- **GSW** (#47). `gsw_forward_rate` returns percent, like `gsw_yield`. The risk-free leg of
+  `gsw_excess_return` / `add_excess_returns!` is now the yield known at the start of the holding
+  period (lagged parameters).
+- **Fama-French** (#48). The annual `datey` column is an `Int`, not a `String`.
+- **Link functions** (#45). `link_Funda` and `link_MSF` are deprecated in favor of
+  `add_permno_to_funda` and `add_gvkey_to_msf` (added in v0.5.2). Both take a `date_col` keyword,
+  and `add_gvkey_to_msf` detects the CIZ date columns `mthcaldt` / `dlycaldt`.
+- **`calculate_rolling_betas`** (#53) rejects `min_data` below the number of regressors; such
+  windows used to error partway through the loop.
+- **`calculate_portfolio_returns`** (#51) gives `missing`, never `NaN`, for groups with no usable
+  observation, and drops non-positive or NaN weights.
+
+### New features
+- `import_MSF_v2` / `import_DSF_v2`: `common_stock_only` keyword; `import_DSF_v2`: `rows_per_chunk`
+  keyword (the daily file downloads in permno ranges and comes back sorted).
+- `build_MSF!` / `build_MSF`: `missing_delisting_return` keyword.
+- `variables` in `import_MSF` / `import_MSF_v2` match in any case, can come from either source
+  table, and unknown names warn (#39).
+- `gsw_return` / `gsw_excess_return`: `holding_period` keyword (v0.5.3).
+- `diagnose` recognizes CIZ column names (`mthret`, `mthprc`, ...) (#46).
+
+### Fixes
+- `build_MSF!` crashed when no market cap was zero, and `trim_cols` dropped `ret_adj`;
+  `build_Funda!` crashed when no book equity was negative (#37).
+- WRDS passwords containing `'` or `\` were mangled in the connection string (#42).
+- `import_Funda` without a connection failed with its defaults and ignored `filter_variables` (#41).
+- Documented examples no longer have look-ahead bias: portfolio weights use the lagged market cap,
+  and the CCM merge uses Fama-French timing (#44).
+- Bond pricing follows Excel's day-count conventions for all bases, keeps month-end coupon dates,
+  and accepts negative yields (#43).
+- Default date ranges no longer warn on every call (#51).
+- `build_Funda!` rounds book equity to 6 digits before testing its sign, so Float64 noise cannot turn
+  a zero into `missing`.
+
+### Performance
+- WRDS imports push joins and filters into SQL and skip unused columns (#55): legacy `import_MSF` 4x
+  faster with 11x less memory; `import_MSF_v2` 2x and 7x; `import_DSF_v2` 7x and 6x; `import_Funda`
+  2x and 9x.
+- `calculate_rolling_betas` updates `X'X` incrementally: 10x faster, 130x less memory at MSF scale
+  (#53).
+- `calculate_portfolio_returns`, `event_study` and `diagnose` avoid copies (#56).
+
+### Testing
+- Tests run without WRDS: `FINANCEROUTINES_TEST_WRDS=false` skips the WRDS suite, and
+  `Pkg.test(test_args=["Yields"])` runs named suites (#57). New offline suites: `LinkFunctions`,
+  `BuildFunctions`, `Utilities`.
+
+## v0.5.3
+- GSW returns compound continuously, `P = exp(-y t)`, matching the GSW zero yields. `add_returns!`
+  lags to the previous valid observation (trading day, month or year) instead of a fixed number of
+  calendar days (#36).
+
+## v0.5.2
+- `bond_yield` prices maturities that are not whole coupon periods correctly (#21).
+- `add_permno_to_funda` / `add_gvkey_to_msf` replace `link_Funda`, which dropped Compustat columns
+  (#22).
+
+## v0.5.1
+- `build_MSF_v2!`: delisting-adjusted CIZ monthly returns (`mthret_adj`, `mthret_adj_src`).
+- `import_MSF_v2` / `import_DSF_v2` expose the CIZ delisting flags and `stkdelists` events.
+- Compat: CSV 1.x, BazerData 0.8, Roots 3, WeakRefStrings 2.
+
 ## v0.5.0
 
 ### Breaking changes
