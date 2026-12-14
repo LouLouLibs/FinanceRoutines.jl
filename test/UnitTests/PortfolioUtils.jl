@@ -29,6 +29,17 @@
                                               groups=:group)
     @test nrow(df_grouped) == 24  # 12 months x 2 groups
 
+    # values match hand-computed means (group 1 holds permnos 1 and 2, group 2 permno 3)
+    sort!(df_grouped, [:datem, :group])
+    jan = df[df.datem .== Date(2020, 1, 1), :]
+    @test df_grouped.port_ret[1] ≈ (100 * jan.ret[1] + 200 * jan.ret[2]) / 300
+    @test df_grouped.port_ret[2] ≈ jan.ret[3]
+    @test sort(df_vw, :datem).port_ret[1] ≈ (100 * jan.ret[1] + 200 * jan.ret[2] + 300 * jan.ret[3]) / 600
+    @test sort(df_ew, :datem).port_ret[1] ≈ sum(jan.ret) / 3
+    # negative or NaN weights drop out
+    df_bad = DataFrame(datem = [1, 1, 1, 1], ret = [0.1, 0.2, 0.3, 0.4], w = [1.0, -5.0, NaN, 3.0])
+    @test calculate_portfolio_returns(df_bad, :ret, :datem; weight_col=:w).port_ret[1] ≈ (0.1 + 3 * 0.4) / 4
+
     # Error cases
     @test_throws ArgumentError calculate_portfolio_returns(df, :ret, :datem; weighting=:value)
     @test_throws ArgumentError calculate_portfolio_returns(df, :ret, :datem; weighting=:foo)
