@@ -13,6 +13,29 @@ end
 
 
 # --------------------------------------------------------------------------------------------------
+# Every package query goes through `_wrds_query`, which reads Postgres NUMERIC columns as Float64.
+# LibPQ's default is Decimals.Decimal, a BigInt per cell: about 24x slower to parse and 7x larger
+# (issue #52). Float64 is exact enough for prices, returns and accounting data, and integer-valued
+# columns (permno, codes) are still converted to Int afterwards by `check_integer`.
+const WRDS_TYPE_MAP = Dict{Symbol,Type}(:numeric => Float64)
+
+_wrds_query(conn, query::AbstractString) = execute(conn, query; type_map=WRDS_TYPE_MAP)
+_wrds_query(conn, query::AbstractString, parameters) =
+    execute(conn, query, parameters; type_map=WRDS_TYPE_MAP)
+
+_wrds_dataframe(conn, query::AbstractString, parameters...) =
+    DataFrame(columntable(_wrds_query(conn, query, parameters...)))
+
+# convert integer-valued numeric columns (identifiers, codes) to Int
+function _convert_integer_columns!(df::AbstractDataFrame)
+    cols = names(df, check_integer.(eachcol(df)))
+    isempty(cols) && return df
+    transform!(df, cols .=> (x -> convert.(Union{Missing, Int}, x)); renamecols=false)
+end
+# --------------------------------------------------------------------------------------------------
+
+
+# --------------------------------------------------------------------------------------------------
 """
     open_wrds_pg(user, password)
 

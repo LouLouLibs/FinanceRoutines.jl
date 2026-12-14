@@ -9,6 +9,7 @@ import DataFrames: AbstractDataFrame, AsTable, DataFrame, DataFrameRow, ByRow, c
 import DataPipes: @p
 import Dates: Dates, Date, Day, Month, year
 import Decimals: Decimal
+import DataFrames: leftjoin!
 import Downloads
 import FlexiJoins
 using FlexiJoins: by_key, by_pred

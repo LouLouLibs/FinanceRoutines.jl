@@ -93,4 +93,16 @@ const _MD   = FinanceRoutines.MonthlyDate
         @test !("indfmt" in names(df)) && !("curcd" in names(df))
     end
 
+    @testset "build_Funda! book equity ignores Float64 rounding noise" begin
+        # with Float64 inputs (issue #52) a book equity that is exactly zero in decimal can come
+        # out as ±1e-16; it must stay 0.0 rather than flip to missing
+        df = synthetic_funda()[1:2, :]
+        df.datadate = [Date(2019, 12, 31), Date(2020, 12, 31)]
+        df.seq = [1.1, 0.3]; df.txditc = [2.2, 0.0]; df.pstkrv = [3.3, 0.1 + 0.2]
+        @test 1.1 + 2.2 - 3.3 != 0 && 0.3 - (0.1 + 0.2) < 0     # the noise this guards against
+        df = build_Funda!(df)
+        @test isequal(df.be, [0.0, 0.0])
+        @test !any(x -> x === -0.0, df.be)
+    end
+
 end

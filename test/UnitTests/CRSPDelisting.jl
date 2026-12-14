@@ -78,9 +78,16 @@ const _Str7   = FinanceRoutines.String7
         @test v ≈ -0.55
     end
 
-    @testset "missing mthret propagates as missing" begin
-        @test ismissing(_adj(missing, "G", -0.5, "GDR", "BKPY")[1])
-        @test ismissing(_adj(missing, "M", missing, "GDR", "BKPY")[1])
+    @testset "missing mthret" begin
+        # issue #51: a delisting return applied to a month with no trading return is the
+        # month's return (it used to give `missing` labelled :delret / :imputed)
+        @test _adj(missing, "G", -0.5, "GDR", "BKPY") == (-0.5, :delret)
+        v, s = _adj(missing, "M", missing, "GDR", "BKPY")
+        @test s == :imputed
+        @test v ≈ -0.30
+        # nothing to apply: stays missing
+        @test isequal(_adj(missing, "G", missing, "GDR", "BKPY"), (missing, :unavailable))
+        @test isequal(_adj(missing, "M", missing, "MER", "UNAV"), (missing, :unavailable))
         @test ismissing(_adj(missing, "N", missing, missing, missing)[1])
     end
 
@@ -160,4 +167,43 @@ const _Str7   = FinanceRoutines.String7
         @test_throws ArgumentError build_MSF_v2!(DataFrame(mthret = [0.1]))
     end
 
+end
+
+
+@testset "SIZ delisting return adjustment (build_MSF!, issue #38)" begin
+    _siz = FinanceRoutines._adjust_siz_delisting_return
+
+    # no delisting record, or still active (100) with no delisting return
+    @test _siz(0.05, missing, missing) == 0.05
+    @test _siz(0.05, 100, missing) == 0.05
+    @test ismissing(_siz(missing, missing, missing))
+
+    # a delisting return compounds with the month's trading return (it used to replace it)
+    @test _siz(0.10, 231, -0.20) ≈ 1.10 * 0.80 - 1
+    @test _siz(missing, 551, -0.40) ≈ -0.40          # no trade that month
+    @test _siz(0.0, 331, 0.0) == 0.0
+
+    # missing delisting return: impute only for performance-related delistings
+    @test _siz(0.10, 552, missing) ≈ 1.10 * 0.70 - 1
+    @test _siz(missing, 500, missing) ≈ -0.30
+    @test _siz(0.02, 584, missing; missing_delisting_return = -0.55) ≈ 1.02 * 0.45 - 1
+    @test _siz(0.02, 584, missing; missing_delisting_return = nothing) == 0.02
+    # mergers, exchange moves and other codes keep ret (they used to get -100%)
+    @test _siz(0.03, 233, missing) == 0.03
+    @test _siz(0.03, 331, missing) == 0.03
+    @test _siz(0.03, 450, missing) == 0.03
+    @test ismissing(_siz(missing, 241, missing))
+
+    # through build_MSF!
+    df = DataFrame(permno = [1, 1, 2, 2], datem = FinanceRoutines.MonthlyDate.([2000, 2000, 2000, 2000], [1, 2, 1, 2]),
+        shrout = [10.0, 10.0, 20.0, 20.0], prc = [5.0, 4.0, 3.0, 2.0],
+        ret = Union{Missing,Float64}[0.01, 0.10, 0.02, missing],
+        dlstcd = Union{Missing,Int}[missing, 231, missing, 560],
+        dlret = Union{Missing,Float64}[missing, -0.20, missing, missing])
+    FinanceRoutines.build_MSF!(df)
+    @test df.ret_adj[1] == 0.01
+    @test df.ret_adj[2] ≈ 1.10 * 0.80 - 1
+    @test df.ret_adj[4] ≈ -0.30
+    df2 = FinanceRoutines.build_MSF(select(df, Not([:mktcap, :l1m_mktcap, :ret_adj])); missing_delisting_return = nothing)
+    @test ismissing(df2.ret_adj[4])
 end

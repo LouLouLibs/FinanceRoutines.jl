@@ -19,4 +19,37 @@
         end
     end
 
+
+    @testset "CIZ daily download chunks (issue #54)" begin
+        _ranges = FinanceRoutines._permno_ranges
+        dr_year = (Date("2000-01-01"), Date("2000-12-31"))     # 366 days: ~253 trading days
+        permnos = [10001, 10002, 10500, 11000, 12000, 15000, 90000]
+        r = _ranges(permnos, dr_year, 600)                      # 2 permnos per chunk
+        @test r == [(0, 10499), (10500, 11999), (12000, 89999), (90000, typemax(Int32))]
+        # contiguous and covering: every permno lands in exactly one range
+        @test all(r[i][2] + 1 == r[i+1][1] for i in 1:length(r)-1)
+        @test all(p -> count(x -> x[1] <= p <= x[2], r) == 1, vcat(permnos, [1, 10499, 99999]))
+        # a short range fits in one chunk; no permnos still yields one covering range
+        @test _ranges(permnos, (Date("2000-01-03"), Date("2000-01-05")), 5_000_000) ==
+            [(0, typemax(Int32))]
+        @test _ranges(Int[], dr_year, 1000) == [(0, typemax(Int32))]
+        @test length(_ranges(permnos, dr_year, 1)) == length(permnos)
+    end
+
+    @testset "CIZ common stock filter (issue #50)" begin
+        f = FinanceRoutines._ciz_common_stock_filter
+        @test occursin("SHARETYPE = 'NS' AND SECURITYTYPE = 'EQTY'", f())
+        @test occursin("s.PRIMARYEXCH IN ('N', 'A', 'Q') AND s.CONDITIONALTYPE = 'RW'", f("s."))
+        @test count("s.", f("s.")) == length(FinanceRoutines.CIZ_COMMON_STOCK_FILTER)
+    end
+
+    @testset "NUMERIC columns read as Float64 (issue #52)" begin
+        @test FinanceRoutines.WRDS_TYPE_MAP[:numeric] == Float64
+        df = DataFrame(a = [1.0, 2.0, missing], b = [1.5, 2.0, 3.0], c = ["x", "y", "z"])
+        FinanceRoutines._convert_integer_columns!(df)
+        @test eltype(df.a) == Union{Missing, Int}
+        @test eltype(df.b) == Float64
+        @test eltype(df.c) == String
+    end
+
 end

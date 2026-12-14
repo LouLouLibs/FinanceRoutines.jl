@@ -76,6 +76,14 @@ build_MSF_v2!(df_msf; missing_delisting_return = nothing)
 `import_DSF_v2` exposes `dlydelflg` and `dlyretmissflg` for the daily file. No adjustment is needed
 there: CIZ emits the delisting return as an ordinary `dlyret` observation on the delisting date.
 
+Both CIZ imports keep US common stocks listed on the NYSE, AMEX or NASDAQ and actively trading;
+pass `common_stock_only = false` for every security (ETFs, ADRs, ...). The daily file is downloaded
+in permno ranges of about `rows_per_chunk` rows (5 million by default) and returned sorted by
+`permno` and `dlycaldt`.
+
+Numeric columns come back as `Float64` (Postgres `NUMERIC` is no longer read as `Decimal`), so the
+`clean_cols` option of the build functions is only needed for data downloaded with older versions.
+
 The [SIZ to CIZ guide](../demo/crsp_siz_to_ciz.md) compares this with the legacy files and shows how
 to reproduce the old conventions.
 

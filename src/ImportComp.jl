@@ -54,6 +54,19 @@ function import_Funda(wrds_conn::Connection;
     !isempty(var_check) && (@warn "Queried variables not in comp.funda: $(join(var_check, ", "))")
     filter!(in(valid_cols), var_funda)
 
+    # filter_variables run on the server (issue #55): `COL = value OR COL IS NULL` (missing is
+    # kept). Column names were validated against the schema above; values are query parameters.
+    filter_sql = String[]
+    filter_values = Any[]
+    if !isnothing(filter_variables)
+        for (key, value) in filter_variables
+            col = uppercase(string(key))
+            col in valid_cols || continue    # already warned about above
+            push!(filter_values, value)
+            push!(filter_sql, "AND ($col = \$$(2 + length(filter_values)) OR $col IS NULL)")
+        end
+    end
+
     # set up the query for funda (dates parameterized to prevent SQL injection)
     postgre_query_funda = """
         SELECT $(join(unique(var_funda), ","))
@@ -61,19 +74,13 @@ function import_Funda(wrds_conn::Connection;
             WHERE INDFMT = 'INDL' AND DATAFMT = 'STD' AND CONSOL = 'C' AND POPSRC = 'D'
                 AND DATADATE >= \$1
                 AND DATADATE <= \$2
+                $(join(filter_sql, "\n                "))
     """
-    res_q_funda = execute(wrds_conn, postgre_query_funda, (date_range[1], date_range[2]))
-    df_funda = DataFrame(columntable(res_q_funda))
-
-    # run the filter
-    !isnothing(filter_variables) && for (key, value) in Dict(lowercase(string(k)) => v for (k, v) in filter_variables)
-        filter!(row -> (ismissing(row[key])) | (row[key] == value), df_funda) # we keep missing ...
-    end
+    df_funda = _wrds_dataframe(wrds_conn, postgre_query_funda,
+        vcat(Any[date_range[1], date_range[2]], filter_values))
 
     # clean up the dataframe
-    transform!(df_funda,
-        names(df_funda, check_integer.(eachcol(df_funda))) .=> (x -> convert.(Union{Missing,Int}, x));
-        renamecols=false)
+    _convert_integer_columns!(df_funda)
     df_funda[!, :gvkey] .= parse.(Int, df_funda[!, :gvkey])
 
     return df_funda
@@ -126,6 +133,9 @@ function build_Funda!(df::DataFrame;
             be = coalesce(r.seq, r.ceq + r.pstk, r.at - r.lt) +
                  coalesce(r.txditc, r.txdb + r.itcb, 0) -
                  coalesce(r.pstkrv, r.pstkl, r.pstk, 0)
+            # Compustat reports 3 decimals: rounding drops Float64 noise (a sum that is exactly
+            # zero can come out as ±1e-11 and flip the sign test below); `+ 0.0` turns -0.0 into 0.0
+            be isa Float64 && (be = round(be; digits=6) + 0.0)
             # negative book equity is set to missing here: assigning `missing` afterwards fails
             # when the column has no missing values (issue #37)
             isless(be, 0) ? missing : be
