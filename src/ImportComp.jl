@@ -95,7 +95,7 @@ end
 
 # ------------------------------------------------------------------------------------------
 """
-    build_Funda!(df_funda::DataFrame; save)
+    build_Funda!(df_funda::DataFrame; clean_cols=false, verbose=false)
 
 Clean up the compustat funda file download from crsp (see `import_Funda`)
 
@@ -103,7 +103,6 @@ Clean up the compustat funda file download from crsp (see `import_Funda`)
 - `df_funda::DataFrame`: A standard dataframe with compustat data (minimum variables are in `import_Funda`)
 
 # Keywords
-- `save::String`: Save a gzip version of the data on path `\$save/funda.csv.gz`; Default does not save the data.
 - `clean_cols::Bool`: Clean up the columns of the dataframe to be of type Float64; Default is `false` and leaves the Decimal type intact
 
 # Returns
@@ -120,12 +119,15 @@ function build_Funda!(df::DataFrame;
     verbose && (@info ". Creating book equity")
     transform!(df, 
         AsTable([:seq, :ceq, :pstk, :at, :lt, :txditc, :txdb, :itcb, :pstkrv, :pstkl]) =>
-        ByRow(r -> coalesce(r.seq, r.ceq + r.pstk, r.at - r.lt) +
-                   coalesce(r.txditc, r.txdb + r.itcb, 0) -
-                   coalesce(r.pstkrv, r.pstkl, r.pstk, 0)) => 
+        ByRow(r -> begin
+            be = coalesce(r.seq, r.ceq + r.pstk, r.at - r.lt) +
+                 coalesce(r.txditc, r.txdb + r.itcb, 0) -
+                 coalesce(r.pstkrv, r.pstkl, r.pstk, 0)
+            # negative book equity is set to missing here: assigning `missing` afterwards fails
+            # when the column has no missing values (issue #37)
+            isless(be, 0) ? missing : be
+        end) =>
         :be)
-
-    df[isless.(df.be, 0), :be] .= missing
     transform!(df, :datadate => ByRow(year) => :datey)
     sort!(df, [:gvkey, :datey, :datadate])
     unique!(df, [:gvkey, :datey], keep=:last) # last obs
