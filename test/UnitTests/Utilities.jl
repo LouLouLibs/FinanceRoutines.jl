@@ -50,6 +50,14 @@
         @test eltype(df.a) == Union{Missing, Int}
         @test eltype(df.b) == Float64
         @test eltype(df.c) == String
+        # entirely missing columns keep their type (CI failure on v0.6.0: msenames.naics is all
+        # missing in 2000-2001 and came back typed `Missing`)
+        df = DataFrame(s = Union{Missing, String}[missing, missing], f = Union{Missing, Float64}[missing, missing],
+            i = Union{Missing, Float64}[1.0, missing])
+        FinanceRoutines._convert_integer_columns!(df)
+        @test eltype(df.s) == Union{Missing, String}
+        @test eltype(df.f) == Union{Missing, Float64}
+        @test eltype(df.i) == Union{Missing, Int}
     end
 
 end

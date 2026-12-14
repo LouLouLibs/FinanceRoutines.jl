@@ -26,9 +26,12 @@ _wrds_query(conn, query::AbstractString, parameters) =
 _wrds_dataframe(conn, query::AbstractString, parameters...) =
     DataFrame(columntable(_wrds_query(conn, query, parameters...)))
 
-# convert integer-valued numeric columns (identifiers, codes) to Int
+# convert integer-valued numeric columns (identifiers, codes) to Int. Columns that are entirely
+# missing keep their type: converting them would narrow the column to `Missing` (a short date range
+# can leave e.g. msenames.naics all missing).
 function _convert_integer_columns!(df::AbstractDataFrame)
-    cols = names(df, check_integer.(eachcol(df)))
+    cols = [c for c in names(df)
+        if nonmissingtype(eltype(df[!, c])) <: Real && any(!ismissing, df[!, c]) && check_integer(df[!, c])]
     isempty(cols) && return df
     transform!(df, cols .=> (x -> convert.(Union{Missing, Int}, x)); renamecols=false)
 end
