@@ -335,6 +335,52 @@
         end
     end
 
+    # Reference values computed with LibreOffice Calc YIELD (same conventions as Excel), issue #43:
+    # day-count bases 0-4, month-end maturities (coupon dates stay at month-end), negative yields,
+    # and the final coupon period. Columns: settlement, maturity, rate, price, frequency, basis, YIELD
+    @testset "bond_yield_excel against spreadsheet YIELD (bases, month-end, negative)" begin
+        ref = [
+            (Date(2008, 2, 15), Date(2016, 11, 15), 0.0575, 95.04287, 2, 0, 0.0650000068807552),   # excel-doc
+            (Date(2008, 2, 15), Date(2016, 11, 15), 0.0575, 95.04287, 2, 1, 0.0650018206055472),   # excel-doc
+            (Date(2008, 2, 15), Date(2016, 11, 15), 0.0575, 95.04287, 2, 2, 0.0649500552855422),   # excel-doc
+            (Date(2008, 2, 15), Date(2016, 11, 15), 0.0575, 95.04287, 2, 3, 0.0650145923637552),   # excel-doc
+            (Date(2008, 2, 15), Date(2016, 11, 15), 0.0575, 95.04287, 2, 4, 0.0650000068807552),   # excel-doc
+            (Date(2019, 1, 15), Date(2020, 8, 31), 0.04, 99, 2, 0, 0.0464322017360365),   # month-end-aug31
+            (Date(2019, 1, 15), Date(2020, 8, 31), 0.04, 99, 2, 1, 0.0464459974295411),   # month-end-aug31
+            (Date(2019, 1, 15), Date(2020, 8, 31), 0.04, 99, 2, 2, 0.0463709648635837),   # month-end-aug31
+            (Date(2019, 1, 15), Date(2020, 8, 31), 0.04, 99, 2, 3, 0.0465571373814098),   # month-end-aug31
+            (Date(2019, 1, 15), Date(2020, 8, 31), 0.04, 99, 2, 4, 0.0464322017360365),   # month-end-aug31
+            (Date(2019, 3, 10), Date(2020, 2, 29), 0.03, 98.5, 2, 0, 0.0459427422245797),   # month-end-feb29
+            (Date(2019, 3, 10), Date(2020, 2, 29), 0.03, 98.5, 2, 1, 0.0459331492702854),   # month-end-feb29
+            (Date(2019, 3, 10), Date(2020, 2, 29), 0.03, 98.5, 2, 3, 0.0457397187476922),   # month-end-feb29
+            (Date(2020, 3, 1), Date(2022, 9, 15), 0.005, 102, 2, 0, -0.00284341077595474),   # negative-yield
+            (Date(2020, 3, 1), Date(2022, 9, 15), 0.005, 102, 2, 1, -0.00284472082145736),   # negative-yield
+            (Date(2024, 1, 15), Date(2029, 1, 15), 0.045, 98.5, 4, 1, 0.0483956155875352),   # quarterly
+            (Date(2024, 3, 1), Date(2034, 3, 1), 0.0325, 102.25, 1, 3, 0.0298641420813494),   # annual
+        ]
+        for (settle, mat, rate, price, freq, basis, y_ref) in ref
+            @test FinanceRoutines.bond_yield_excel(settle, mat, rate, price, 100.0;
+                frequency=freq, basis=basis) ≈ y_ref atol=1e-8
+        end
+
+        # One coupon period or less to maturity: Excel's documented closed form (simple interest).
+        # LibreOffice compounds here instead, so its values are not used for these cases.
+        excel_last_period(rate, price, redemption, freq, A, E, DSR) =
+            ((redemption / 100 + rate / freq) - (price / 100 + A / E * rate / freq)) /
+            (price / 100 + A / E * rate / freq) * (freq * E / DSR)
+        settle, mat = Date(2024, 6, 1), Date(2024, 9, 30)      # previous coupon 2024-03-31
+        for (basis, A, E, DSR) in ((0, 61, 180, 119), (1, 62, 183, 121), (2, 62, 180, 121),
+                                   (3, 62, 182.5, 121), (4, 61, 180, 119))
+            @test FinanceRoutines.bond_yield_excel(settle, mat, 0.05, 99.8, 100.0;
+                frequency=2, basis=basis) ≈ excel_last_period(0.05, 99.8, 100.0, 2, A, E, DSR) atol=1e-10
+        end
+
+        # bond_yield: negative and zero yields (zero-coupon priced above par for one year)
+        @test FinanceRoutines.bond_yield(100.5, 100.0, 0.0, 1.0, 2) ≈ 2 * ((100 / 100.5)^(1 / 2) - 1) atol=1e-10
+        @test FinanceRoutines.bond_yield(100.0, 100.0, 0.0, 2.0, 2) ≈ 0.0 atol=1e-10
+        @test_throws ArgumentError FinanceRoutines.bond_yield(100.0, 100.0, 0.05, 2.0, 2; method=:newton)
+    end
+
     @testset "Missing value flag handling" begin
         @test ismissing(FinanceRoutines._safe_parse_float(-999.99))
         @test ismissing(FinanceRoutines._safe_parse_float(-999.0))

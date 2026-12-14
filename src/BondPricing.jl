@@ -90,59 +90,33 @@ function bond_yield_excel(
     if settlement >= maturity
         throw(ArgumentError("Settlement ($settlement) must be before maturity ($maturity)"))
     end
+    frequency in (1, 2, 4) || throw(ArgumentError("frequency must be 1, 2 or 4, got $frequency"))
+    basis in 0:4 || throw(ArgumentError("basis must be 0, 1, 2, 3 or 4, got $basis"))
 
-    # Compute coupon schedule by working backwards from maturity
+    # Coupon dates count back from maturity in whole periods. When maturity is the last day of its
+    # month, every coupon date is a month-end too (2020-08-31 → 2020-02-29 → 2019-08-31 ...);
+    # stepping back one period at a time instead would drift (08-31 → 02-28 → 08-28).
     period_months = div(12, frequency)
+    month_end = maturity == Dates.lastdayofmonth(maturity)
+    coupon_date(k) = (d = maturity - Month(k * period_months); month_end ? Dates.lastdayofmonth(d) : d)
 
-    # Find next coupon date after settlement
-    next_coupon = maturity
-    while next_coupon - Month(period_months) > settlement
-        next_coupon -= Month(period_months)
+    k = 0
+    while coupon_date(k + 1) > settlement
+        k += 1
     end
-    prev_coupon = next_coupon - Month(period_months)
+    next_coupon, prev_coupon = coupon_date(k), coupon_date(k + 1)
+    N = k + 1                                          # coupons remaining, next_coupon … maturity
 
-    # Count remaining coupons (from next_coupon to maturity, inclusive)
-    N = 0
-    d = next_coupon
-    while d <= maturity
-        N += 1
-        d += Month(period_months)
-    end
+    # Excel day-count conventions (COUPDAYBS, COUPDAYS, COUPDAYSNC):
+    A = _day_count_days(prev_coupon, settlement, basis)               # accrued days
+    E = basis == 1 ? Dates.value(next_coupon - prev_coupon) :          # days in coupon period
+        basis == 3 ? 365 / frequency : 360 / frequency
+    DSC = basis in (0, 4) ? E - A : Dates.value(next_coupon - settlement)  # days to next coupon
 
-    # Day count fractions using the specified basis
-    A   = _day_count_days(prev_coupon, settlement, basis)   # accrued days
-    E   = _day_count_days(prev_coupon, next_coupon, basis)   # days in coupon period
-    DSC = E - A                                              # Excel defines DSC = E - A to ensure consistency
-
-    α = DSC / E   # fraction of period until next coupon
-    coupon = redemption * rate / frequency
-
-    # Excel's YIELD pricing formula
-    function price_from_yield(y)
-        if y <= 0
-            return Inf
-        end
-
-        dr = y / frequency
-
-        if N == 1
-            # Special case: single remaining coupon
-            return (redemption + coupon) / (1 + α * dr) - coupon * A / E
-        end
-
-        # General case: N > 1 coupons
-        # PV of coupon annuity: ∑(k=1..N) coupon/(1+dr)^(k-1+α) = coupon*(1+dr)^(1-α)/dr * [1-(1+dr)^(-N)]
-        pv_coupons = coupon * (1 + dr)^(1 - α) * (1 - (1 + dr)^(-N)) / dr
-        # PV of redemption
-        pv_redemption = redemption / (1 + dr)^(N - 1 + α)
-        # Subtract accrued interest
-        return pv_coupons + pv_redemption - coupon * A / E
-    end
-
-    price_diff(y) = price_from_yield(y) - price
+    price_diff = _excel_price_function(rate, price, redemption, frequency, N, A, E, DSC)
 
     try
-        return Roots.find_zero(price_diff, (1e-6, 2.0), Roots.Brent())
+        return Roots.find_zero(price_diff, (-0.5, 2.0), Roots.Brent())
     catch e
         if isa(e, ArgumentError) && occursin("not a bracketing interval", sprint(showerror, e))
             @warn "Brent failed: falling back to Order1" exception=e
@@ -150,6 +124,26 @@ function bond_yield_excel(
         else
             rethrow(e)
         end
+    end
+end
+
+# Excel's PRICE as a function of the yield, minus the target price. A function barrier (rather than
+# a closure over loop-assigned variables) keeps N, A, E, DSC concretely typed (issue #56).
+function _excel_price_function(rate, price, redemption, frequency, N, A, E, DSC)
+    coupon = 100 * rate / frequency                    # Excel quotes coupons per 100 of face value
+    α = DSC / E                                        # fraction of a period to the next coupon
+    return function (y)
+        dr = y / frequency
+        dr <= -1 && return Inf
+        if N == 1
+            # one coupon left: Excel prices the final period with simple interest
+            return (redemption + coupon) / (1 + α * dr) - coupon * A / E - price
+        end
+        pv = redemption / (1 + dr)^(N - 1 + α)
+        for k in 0:(N - 1)
+            pv += coupon / (1 + dr)^(k + α)
+        end
+        return pv - coupon * A / E - price
     end
 end
 
@@ -172,11 +166,12 @@ periods remaining until maturity and accounts for accrued interest.
 - `frequency::Integer`: Number of coupon payments per year (e.g., 2 for semi-annual, 4 for quarterly)
 
 # Keyword Arguments
-- `method::Symbol=:brent`: Root-finding method (currently only :brent is implemented)
-- `bracket::Tuple{Float64,Float64}=(0.001, 1.0)`: Initial bracket for yield search as (lower_bound, upper_bound)
+- `method::Symbol=:brent`: Root-finding method (only `:brent` is implemented; others throw)
+- `bracket::Tuple{Float64,Float64}=(-0.5, 1.0)`: Initial bracket for yield search as (lower_bound, upper_bound); negative yields are allowed
 
 # Returns
-- `Float64`: The yield to maturity as an annual rate (decimal form)
+- `Float64`: The yield to maturity as a nominal annual rate compounded `frequency` times a year
+  (decimal form)
 
 # Algorithm Details
 The function calculates bond price using the standard present value formula:
@@ -204,7 +199,8 @@ ytm = bond_yield(998, 1000, 0.04, 0.25, 2)
 ```
 
 # Notes
-- The yield returned is the effective annual rate compounded at the specified frequency
+- The yield returned is a nominal annual rate compounded at the specified frequency (not an
+  effective annual rate)
 - For bonds trading at a premium (price > face_value), expect YTM < coupon_rate
 - For bonds trading at a discount (price < face_value), expect YTM > coupon_rate
 - Coupon dates are counted back from maturity: with `years_to_maturity * frequency = 3.4`
@@ -216,12 +212,14 @@ ytm = bond_yield(998, 1000, 0.04, 0.25, 2)
 
 # Throws
 - May throw convergence errors if the root-finding algorithm fails to converge
-- Will return `Inf` for invalid yields (≤ 0)
+- Negative yields are supported
 
 See also: [`bond_yield_excel`](@ref)
 """
-function bond_yield(price, face_value, coupon_rate, years_to_maturity, frequency; 
-                   method=:brent, bracket=(0.001, 1.0))
+function bond_yield(price, face_value, coupon_rate, years_to_maturity, frequency;
+                   method=:brent, bracket=(-0.5, 1.0))
+
+    method == :brent || throw(ArgumentError("method must be :brent (the only one implemented), got :$method"))
     
     total_periods = years_to_maturity * frequency
     # Coupons remaining: one at each of α, α+1, ..., total_periods periods from now, where
@@ -235,14 +233,13 @@ function bond_yield(price, face_value, coupon_rate, years_to_maturity, frequency
     accrued_interest = coupon_payment * (1 - α)
 
     function price_diff(y)
-        if y <= 0
-            return Inf
-        end
-
         discount_rate = y / frequency
-        # PV of coupons at α, α+1, ..., α+N-1 periods: annuity of N payments shifted back (1-α)
-        pv_coupons = coupon_payment * (1 - (1 + discount_rate)^(-N)) / discount_rate *
-            (1 + discount_rate)^(1 - α)
+        discount_rate <= -1 && return Inf
+        # PV of coupons at α, α+1, ..., α+N-1 periods: annuity of N payments shifted back (1-α);
+        # the annuity factor tends to N as the rate goes to zero (negative yields are allowed)
+        annuity = abs(discount_rate) < 1e-12 ? float(N) :
+            (1 - (1 + discount_rate)^(-N)) / discount_rate
+        pv_coupons = coupon_payment * annuity * (1 + discount_rate)^(1 - α)
         pv_principal = face_value / (1 + discount_rate)^total_periods
 
         # Clean price: dirty price less accrued interest (what the buyer owes the seller)
@@ -277,9 +274,12 @@ Used internally for bond yield calculations.
 - `basis=4`: European 30/360
 """
 function _day_count_days(d1::Date, d2::Date, basis::Int)
-    if basis == 0  # 30/360 US
+    if basis == 0  # 30/360 US (NASD), with the end-of-February rules Excel's coupon functions use
         day1, mon1, yr1 = Dates.day(d1), Dates.month(d1), Dates.year(d1)
         day2, mon2, yr2 = Dates.day(d2), Dates.month(d2), Dates.year(d2)
+        feb_end(d) = Dates.month(d) == 2 && d == Dates.lastdayofmonth(d)
+        if feb_end(d1) && feb_end(d2); day2 = 30; end
+        if feb_end(d1); day1 = 30; end
         if day1 == 31; day1 = 30; end
         if day2 == 31 && day1 >= 30; day2 = 30; end
         return 360 * (yr2 - yr1) + 30 * (mon2 - mon1) + (day2 - day1)
@@ -291,21 +291,6 @@ function _day_count_days(d1::Date, d2::Date, basis::Int)
         return 360 * (yr2 - yr1) + 30 * (mon2 - mon1) + (day2 - day1)
     else  # basis 1, 2, 3: actual days
         return Dates.value(d2 - d1)
-    end
-end
-
-function _date_difference(start_date, end_date; basis=1)
-    days = _day_count_days(start_date, end_date, basis)
-    if basis == 0
-        return days / 360
-    elseif basis == 1
-        return days / 365.25
-    elseif basis == 2
-        return days / 360
-    elseif basis == 3
-        return days / 365
-    else
-        error("Invalid basis: $basis")
     end
 end
 # --------------------------------------------------------------------------------------------------
