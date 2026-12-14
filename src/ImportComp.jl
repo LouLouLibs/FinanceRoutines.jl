@@ -13,10 +13,10 @@
 
 # ------------------------------------------------------------------------------------------
 """
-    import_Funda(wrds_conn; date_range, variables)
+    import_Funda(wrds_conn; date_range, variables, filter_variables)
     import_Funda(;
         date_range::Tuple{Date, Date} = (Date("1900-01-01"), Dates.today()),
-        variables::String = "", user="", password="")
+        variables = nothing, filter_variables = Dict(:CURCD => "USD"), user="", password="")
 
 Import the funda file from CapitalIQ Compustat on WRDS Postgres server
 
@@ -26,6 +26,8 @@ Import the funda file from CapitalIQ Compustat on WRDS Postgres server
 # Keywords
 - `date_range::Tuple{Date, Date}`: A tuple of dates to select data (limits the download size)
 - `variables::Vector{String}`: A vector of String of additional variable to include in the download
+- `filter_variables::Union{Nothing,AbstractDict}`: keep rows where each column equals the given
+  value (or is missing); default `Dict(:CURCD => "USD")`. Pass `nothing` to keep all rows
 - `user::String`: username to log into the WRDS cli; default to ask user for authentication
 - `password::String`: password to log into the WRDS cli
 
@@ -35,7 +37,7 @@ Import the funda file from CapitalIQ Compustat on WRDS Postgres server
 function import_Funda(wrds_conn::Connection;
     date_range::Tuple{Date,Date}=(Date("1900-01-01"), Dates.today()),
     variables::Union{Nothing,Vector{String}}=nothing,
-    filter_variables=Dict(:CURCD => "USD")  # if you want something fanciers ... export variable and do it later
+    filter_variables::Union{Nothing,AbstractDict}=Dict(:CURCD => "USD")  # if you want something fanciers ... export variable and do it later
 )
 
     date_range = _validate_date_range(date_range; earliest=Date("1950-01-01"))
@@ -81,11 +83,12 @@ end
 function import_Funda(;
     date_range::Tuple{Date,Date}=(Date("1900-01-01"), Dates.today()),
     variables::Union{Nothing,Vector{String}}=nothing,
-    filter_variables::Dict{Symbol,Any}=Dict(:CURCD => "USD"),
+    filter_variables::Union{Nothing,AbstractDict}=Dict(:CURCD => "USD"),
     user::String="", password::String="")
 
     with_wrds_connection(user=user, password=password) do conn
-        import_Funda(conn; date_range=date_range, variables=variables)
+        import_Funda(conn; date_range=date_range, variables=variables,
+            filter_variables=filter_variables)
     end
 end
 # ------------------------------------------------------------------------------------------
