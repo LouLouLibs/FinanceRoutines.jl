@@ -446,8 +446,9 @@ function import_MSF_v2(wrds_conn::Connection;
     # mthdelflg records whether the delisting return is included in mthret (see build_MSF_v2!)
     col_select = ["permno", "hdrcusip", "mthcaldt", "mthprc", "mthret", "mthcap", "shrout",
         "mthretx", "mthprevcap", "mthprevprc", "permco", "mthdelflg", "mthretflg"]
-    col_query = @p vcat(col_select, variables) |> 
-        uppercase.(__) |> filter(!isempty) |> filter(_ ∈ msf_v2_columns)
+    # unique after uppercase so a user-passed default (in any case) does not duplicate a SELECT column
+    col_query = @p vcat(col_select, variables) |>
+        uppercase.(__) |> unique |> filter(!isempty) |> filter(_ ∈ msf_v2_columns)
     # note that selecting all variables to download here is a lot slower than with msf_v1 because of the many more variables ...
 
     postgre_query_msf = """
