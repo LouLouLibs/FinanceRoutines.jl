@@ -88,6 +88,10 @@ end
 
 Validate and normalize a date range. Swaps reversed dates, warns on suspicious ranges.
 """
+# First dates with data: default start of the date_range keywords, so defaults don't warn
+const CRSP_START = Date("1925-12-31")
+const COMPUSTAT_START = Date("1950-01-01")
+
 function _validate_date_range(date_range::Tuple{Date, Date};
     earliest::Date=Date("1925-01-01"),
     latest::Date=Dates.today() + Month(6))
