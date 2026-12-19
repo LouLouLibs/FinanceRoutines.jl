@@ -1,5 +1,9 @@
 # FinanceRoutines.jl Changelog
 
+## v0.6.3
+
+- Allow BazerData 0.9. No change in results: the package only uses `tlag`.
+
 ## v0.6.2
 
 ### Changes that can affect results
