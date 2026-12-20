@@ -1,5 +1,10 @@
 # FinanceRoutines.jl Changelog
 
+## v0.6.4
+
+- Allow every BazerData version from 0.7 up to, but not including, 1.0. No change in results: the
+  package only uses `tlag`, and the test suite checks its lags across missing months.
+
 ## v0.6.3
 
 - Allow BazerData 0.9. No change in results: the package only uses `tlag`.

@@ -1,7 +1,7 @@
 name = "FinanceRoutines"
 uuid = "2e4c0fa2-b49b-4c8f-9592-485f04b9fc03"
 authors = ["Erik Loualiche <eloualic@umn.edu>"]
-version = "0.6.3"
+version = "0.6.4"
 
 [deps]
 BazerData = "d6d9bf1d-14ee-42c9-93f7-cccc2a9ff2c2"
@@ -25,7 +25,7 @@ WeakRefStrings = "ea10d353-3f73-51f8-a26c-33c1cb351aa5"
 ZipFile = "a5390f91-8eb1-5f08-bee0-b1d1ffed6cea"
 
 [compat]
-BazerData = "0.7, 0.8, 0.9"
+BazerData = "0.7 - 0"
 CSV = "1"
 DataFrames = "1.6"
 DataPipes = "0.3"
