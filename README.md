@@ -183,6 +183,16 @@ Look in the documentation for a guide on how to estimate betas: over the whole s
 The package exports `calculate_rolling_betas`.
 
 
+## Coding agents
+
+Two [Agent Skills](https://agentskills.io) teach coding agents how to use this package:
+
+- [`skills/financeroutines`](skills/financeroutines/SKILL.md): WRDS, CRSP, Compustat, factors, portfolios, betas and event studies
+- [`skills/financeroutines-yields`](skills/financeroutines-yields/SKILL.md): Treasury yield curves and bond yields
+
+Copy the folders to where your agent looks for skills, for example `~/.claude/skills/`.
+
+
 ## Other references to work with financial data
 
 The package the closest to this one is
