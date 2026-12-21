@@ -21,6 +21,39 @@
   that cuts them), plus a live test of the current release that
   `FINANCEROUTINES_TEST_NETWORK=false` skips.
 
+### Changes that can affect results
+- `import_gsw_parameters` and `GSWParameters(row)` raise an error on a value that is neither a
+  number nor a missing marker (`NA`, empty, -999.99 and the other flags), instead of turning it
+  into `missing`.
+- `calculate_rolling_betas(method=:lm)` fits each window by column-pivoted QR instead of
+  `GLM.lm`. Full-rank windows give the same coefficients; rank-deficient windows are `missing`, as
+  with the default `:linalg`.
+- A reversed `date_range` is swapped with the same warning everywhere ("Start date after end
+  date, swapping"); `import_gsw_parameters` used a different message.
+
+### API
+- Exported: `open_wrds_pg`, `with_wrds_connection`, `bond_yield`, `bond_yield_excel`,
+  `gsw_curve_snapshot` (the docs already used them).
+- `import_FF3`, `import_FF5`, `import_FF_momentum` and `import_gsw_parameters` accept `path=` to
+  read a file already on disk instead of downloading.
+- The build functions (`build_MSF!`, `build_MSF`, `build_MSF_v2!`, `build_MSF_v2`,
+  `build_Funda!`, `build_Funda`) take `logging_level` (`:none` by default, `:info`, `:debug`), like
+  the imports. `verbose` still works but is deprecated: use `logging_level=:info`.
+- `variables` defaults to `nothing` in the CRSP imports, as in `import_Funda`.
+- An unknown Fama-French `frequency` is an `ArgumentError`.
+
+### Internals
+- Dependencies: DataPipes, GLM and Missings are gone; Decimals is test-only (19 direct
+  dependencies down to 15).
+- FF and GSW download through the shared `src/public/Download.jl`: temporary files are always
+  removed (FF leaked them), zips are always closed, and a failed download keeps its URL and cause.
+- Source files are grouped in `src/wrds/`, `src/public/` and `src/analytics/`; `GSW.jl` is split
+  into four files, and the WRDS connection layer moved from `Utilities.jl` to `wrds/WRDS.jl`.
+- CI runs the offline suites on every pull request and push to `main` (Julia 1.10 and the latest
+  release); WRDS runs on release tags only, on the latest Julia (one Duo push per release).
+- Tests: `FINANCEROUTINES_TEST_NETWORK=false` skips every download; the Yields suite downloads the
+  GSW file once instead of five times.
+
 ## v0.6.4
 
 - Allow every BazerData version from 0.7 up to, but not including, 1.0. No change in results: the
