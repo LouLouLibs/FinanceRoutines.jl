@@ -1,237 +1,182 @@
-# FinanceRoutines
+<div align="center">
 
-| **Documentation**                                                               | **Build Status**                                                                                | **Code Coverage**                                                                                |
-|:-------------------------------------------------------------------------------:|:-----------------------------------------------------------------------------------------------:|:------------------------------------------------------------------------------------------------:|
-| [![][docs-stable-img]][docs-stable-url] [![][docs-latest-img]][docs-latest-url] | [![CI Testing](https://github.com/louloulibs/FinanceRoutines.jl/actions/workflows/CI.yml/badge.svg?branch=main)](https://github.com/louloulibs/FinanceRoutines.jl/actions/workflows/CI.yml?query=branch%3Amain) | [![codecov](https://codecov.io/gh/louloulibs/FinanceRoutines.jl/graph/badge.svg?token=A6IYNO17NK)](https://codecov.io/gh/louloulibs/FinanceRoutines.jl)
+<h1>FinanceRoutines.jl</h1>
+<h3>Academic finance data in Julia: CRSP, Compustat, Fama-French factors, the Treasury yield curve and the Fed's Financial Accounts, as tidy DataFrames</h3>
 
+[![CI](https://github.com/LouLouLibs/FinanceRoutines.jl/actions/workflows/CI.yml/badge.svg)](https://github.com/LouLouLibs/FinanceRoutines.jl/actions/workflows/CI.yml)
+[![codecov](https://codecov.io/gh/LouLouLibs/FinanceRoutines.jl/graph/badge.svg?token=A6IYNO17NK)](https://codecov.io/gh/LouLouLibs/FinanceRoutines.jl)
+[![Docs](https://img.shields.io/badge/docs-stable-blue.svg)](https://louloulibs.github.io/FinanceRoutines.jl/stable/)
+[![Julia 1.10+](https://img.shields.io/badge/Julia-1.10+-9558B2?logo=julia&logoColor=white)](https://julialang.org)
+[![Registry: loulouJL](https://img.shields.io/badge/registry-loulouJL-4063d8)](https://github.com/LouLouLibs/loulouJL)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-`FinanceRoutines.jl` is a package that contains useful functions to download and process academic financial data.
+<img src="docs/images/import_ff3.svg" alt="import_FF3() returns the monthly Fama-French factors as a DataFrame, from July 1926" width="70%" />
 
-The package provides functions to:
+</div>
 
-  - Import CRSP and Compustat from the WRDS Postgres server
-  - Import Fama-French 3-factor, 5-factor, and momentum series from Ken French's website
-  - Import GSW yield curves from the [Federal Reserve](https://www.federalreserve.gov/pubs/feds/2006/200628/200628abs.html) and compute bond returns
-  - Import the Federal Reserve's [Z.1 Financial Accounts](https://www.federalreserve.gov/releases/z1/) (flow of funds): sector balance sheets, flows and holdings, by release
-  - Estimate rolling betas for stocks
-  - Calculate equal-weighted and value-weighted portfolio returns
-  - Run event studies (CARs, BHARs) with standard abnormal return models
-  - Run data quality diagnostics on financial DataFrames
+***
+
+[**WRDS**](#crsp-and-compustat) · [**Fama-French**](#fama-french-factors) · [**Yield curve**](#treasury-yield-curve) · [**Z.1**](#financial-accounts-z1) · [**Analytics**](#analytics) · [**Install**](#installation) · [**Docs**](https://louloulibs.github.io/FinanceRoutines.jl/stable/)
+
+***
+
+| Source | Functions | Access |
+|---|---|---|
+| [CRSP](#crsp-and-compustat) stock files (CIZ and legacy SIZ), delisting returns | `import_MSF_v2`, `import_DSF_v2`, `build_MSF_v2!` | WRDS account |
+| [Compustat](#crsp-and-compustat) annual fundamentals, CRSP-Compustat link | `import_Funda`, `build_Funda!`, `import_ccm_link`, `add_gvkey_to_msf` | WRDS account |
+| [Fama-French](#fama-french-factors) 3 and 5 factors, momentum | `import_FF3`, `import_FF5`, `import_FF_momentum` | public |
+| [Treasury yield curve](#treasury-yield-curve) (Gürkaynak, Sack and Wright) | `import_gsw_parameters`, `gsw_add_yields!`, `gsw_add_returns!` | public |
+| [Financial Accounts](#financial-accounts-z1) of the United States (Z.1) | `z1_release`, `import_Z1`, `z1_search` | public |
+| [Analytics](#analytics) | `calculate_rolling_betas`, `calculate_portfolio_returns`, `event_study`, `diagnose`, `bond_yield` | |
+
+Every import returns a `DataFrame` with documented columns, dates as `Date`, `MonthlyDate` or
+`QuarterlyDate`, and `missing` for missing values. The public sources also read a file you downloaded
+before (`path=` for Fama-French and the yield curve, the zip's path for Z.1), to work offline or pin a
+vintage.
 
 ## Installation
 
-`FinanceRoutines.jl` is a registered package. 
-You can install from the my julia registry [`loulouJL`](https://github.com/LouLouLibs/loulouJL) via the julia package manager:
+`FinanceRoutines.jl` is in the [`loulouJL`](https://github.com/LouLouLibs/loulouJL) registry:
+
 ```julia
-> using Pkg, LocalRegistry
-> pkg"registry add https://github.com/LouLouLibs/loulouJL.git"
-> Pkg.add("FinanceRoutines")
+pkg> registry add https://github.com/LouLouLibs/loulouJL
+pkg> add FinanceRoutines
+
+# or the development version, without adding the registry
+julia> using Pkg; Pkg.add(url="https://github.com/LouLouLibs/FinanceRoutines.jl", rev="main")
 ```
 
-If you don't want to add a new registry, you can install it directly from github:
+It needs Julia 1.10 or later.
+
+## Usage
+
+### CRSP and Compustat
+
+The WRDS imports need a WRDS account; each connection sends a Duo push. Open one connection and reuse
+it:
+
 ```julia
-> import Pkg; Pkg.add("https://github.com/louloulibs/FinanceRoutines.jl#main")
-```
+using FinanceRoutines, DataFrames, Dates
 
+wrds_conn = open_wrds_pg()            # asks for your username and password
 
-## Examples
-
-### Import data from WRDS
-
-First import the monthly stock file and the compustat funda file
-```julia
-using FinanceRoutines
-using DataFrames, Dates
-
-# Set up a wrds connection (requires your WRDS credentials)
-wrds_conn = FinanceRoutines.open_wrds_pg()
-```
-
-Then we can import the monthly stock file. 
-The new version of `FinanceRoutines.jl` supports pulling from the new `CIZ` file format.
-```julia
-df_msf_v2 = import_MSF_v2(wrds_conn) # CHECK YOUR TWO STEP AUTHENTICATOR
-# 3871129×18 DataFrame
-#  Row │ permno  mthcaldt    datem      mthret     mthretx    shrout  mthprc    mthcap    mthprevcap  mthdelflg  mthretflg  siccd   naics    delret    delactiontype  delreasontype  delstatustype  delretmisstype
-#      │ Int64   Date        MonthlyD…  Float64?   Float64?   Int64?  Float64?  Float64?  Float64?    String?    String?    Int64?  String?  Float64?  String?        String?        String?        String?
-# ─────┼───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-#    1 │  10000  1986-01-31  1986-01     0.707317   0.707317    3680    4.375      16100        9430  N          NS           3990  missing   missing  missing        missing        missing        missing
-#    2 │  10000  1986-02-28  1986-02    -0.257143  -0.257143    3680    3.25       11960       16100  N          CR           3990  missing   missing  missing        missing        missing        missing
-#    3 │  10000  1986-03-31  1986-03     0.365385   0.365385    3680    4.4375     16330       11960  N          CR           3990  missing   missing  missing        missing        missing        missing
-#    4 │  10000  1986-04-30  1986-04    -0.098592  -0.098592    3793    4          15172       16330  N          CR           3990  missing   missing  missing        missing        missing        missing
+msf = import_MSF_v2(wrds_conn)        # monthly stock file, CIZ format, US common stocks
+build_MSF_v2!(msf)                    # adds mthret_adj, the delisting-adjusted return
 ```
 
 Delisting returns are handled explicitly. CRSP's CIZ format folds them into `mthret` for most
-delisting months, but not all — `mthdelflg` records the exceptions. `build_MSF_v2!` adds an adjusted
-return along with a column saying how each value was produced:
+delisting months, but not all; `build_MSF_v2!` adds `mthret_adj` and `mthret_adj_src`, which says how
+each value was produced (`:crsp`, `:delret`, `:imputed`, `:partial` or `:unavailable`). The
+[SIZ to CIZ guide](https://louloulibs.github.io/FinanceRoutines.jl/stable/demo/crsp_siz_to_ciz)
+compares them with the legacy files.
+
+Compustat and the link between the two:
 
 ```julia
-build_MSF_v2!(df_msf_v2; logging_level = :info)
-# mthret_adj      delisting-adjusted return (mthret itself is left untouched)
-# mthret_adj_src  :crsp | :delret | :imputed | :partial | :unavailable
+funda = import_Funda(wrds_conn)
+build_Funda!(funda)                   # book equity, one row per firm and fiscal year
+
+link = import_ccm_link(wrds_conn)
+msf = add_gvkey_to_msf(link, select(msf, :permno, :mthcaldt, :datem, :mthret_adj, :mthprevcap))
+funda = add_permno_to_funda(link, funda)
 ```
 
-See the [SIZ to CIZ guide](https://eloualiche.github.io/FinanceRoutines.jl/stable/demo/crsp_siz_to_ciz/)
-for the comparison with the legacy files and for recipes that reproduce the old behaviour.
+Or without managing the connection: `msf = with_wrds_connection(import_MSF_v2)`.
 
-On the other side, the package also allows pulling from the compustat funda file:
-```julia
-df_funda = import_Funda(wrds_conn);
-build_Funda!(df_funda)
-```
+### Fama-French factors
 
-Last there are functions to get the link table and merge crsp with compustat:
-```julia
-# Merge both files
-df_linktable = FinanceRoutines.import_ccm_link(wrds_conn)
-# add gvkey to the monthly stock file (keeps unlinked CRSP rows; keep_unmatched=false drops them)
-df_msf = add_gvkey_to_msf(df_linktable,
-    select(df_msf_v2, :permno, :mthcaldt, :datem, :mthret, :mthprevcap))
-# merge without look-ahead (Fama-French timing): accounting data for the fiscal year ending in
-# calendar year t is matched to returns from July of t+1 to June of t+2
-transform!(df_funda, :datadate => ByRow(d -> year(d) + 1) => :link_year)
-transform!(df_msf, :mthcaldt => ByRow(d -> month(d) >= 7 ? year(d) : year(d) - 1) => :link_year)
-df_ccm = innerjoin(df_msf, df_funda, on = [:gvkey, :link_year], matchmissing=:notequal)
-
-# or go the other way: add permno to the Compustat file (all funda columns are kept)
-df_funda_permno = add_permno_to_funda(df_linktable, df_funda)
-```
-`link_MSF` and `link_Funda` still work but are deprecated.
-
-### Import Fama-French factors
-
-Download directly from Ken French's website. Supports 3-factor, 5-factor, and momentum at daily/monthly/annual frequency.
+From Kenneth French's data library, in percent as published:
 
 ```julia
-# 3-factor model
-df_FF3 = import_FF3()
-df_FF3_daily = import_FF3(frequency=:daily)
-
-# 5-factor model (adds profitability RMW and investment CMA)
-df_FF5 = import_FF5()
-
-# Momentum factor
-df_mom = import_FF_momentum()
+ff3 = import_FF3()                          # monthly; also frequency = :daily or :annual
+ff5 = import_FF5()                          # adds profitability (rmw) and investment (cma)
+mom = import_FF_momentum()
 ```
 
-### Estimate treasury bond returns
+### Treasury yield curve
 
-The function downloads yield curves from the [NY Fed GSW](https://www.federalreserve.gov/pubs/feds/2006/200628/200628abs.html) and estimate returns based on the curves
+The Fed's zero-coupon curve (Gürkaynak, Sack and Wright, 2007), daily since 1961. Yields, prices
+and returns for any maturity are computed from the curve's parameters:
 
 ```julia
-df_GSW = import_gsw_parameters(date_range=(Date("1960-01-01"), Dates.today()) )
-gsw_add_yields!(df_GSW, [1, 10]) # maturities is in years
-# or compute the yields yourself using functions
-transform!(df_GSW, 
-    AsTable(:) => ByRow(row -> 
-        begin 
-            gsw_params = GSWParameters(row)
-            ismissing(gsw_params) ? missing : gsw_yield(5, gsw_params)
-        end) => :yield_5y,
-    )
+gsw = import_gsw_parameters()
+gsw_add_yields!(gsw, [1, 5, 10, 30])        # yield_1y, ..., in percent
+gsw_add_returns!(gsw, 10; frequency = :daily)
 ```
 
-See the [doc](https://louloulibs.github.io/FinanceRoutines.jl/) and tests for more options.
- 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/gsw_yields_dark.svg">
+  <img src="docs/images/gsw_yields_light.svg" alt="Zero-coupon Treasury yields at 1, 5, 10 and 30 years since 1961" width="85%">
+</picture>
 
-### Federal Reserve Financial Accounts (Z.1, flow of funds)
+More in the [yield curve guide](https://louloulibs.github.io/FinanceRoutines.jl/stable/man/yield_curve_gsw):
+the curve on one date, returns, drawdowns.
 
-Open a release once, find series, and import them with their descriptions and units.
-Pin a release date or keep the zip to reproduce results: every release revises history.
+### Financial Accounts (Z.1)
+
+The Fed's Financial Accounts of the United States (the flow of funds): sector balance sheets, flows
+and holdings. Open a release once, find series, import them with their descriptions and units:
 
 ```julia
-z1 = z1_release()                                       # current release; or z1_release(Date(2026, 9, 11); dir="data/z1")
-z1_search(z1, "corporate equities"; prefix="LM")        # find series codes
-df = import_Z1(z1, [:net_worth => "FL152090005", :equities => "LM153064105"]; format=:wide)
-hh = import_Z1(z1, :household_balance_sheet)            # curated sets: see z1_curated_sets()
-z1_metadata(z1)                                         # descriptions, units, tables
+z1 = z1_release()                                   # current release; or z1_release(Date(2026, 9, 11))
+z1_search(z1, "corporate equities"; prefix = "LM")
+df = import_Z1(z1, [:net_worth => "FL152090005", :equities => "LM153064105"]; format = :wide)
+hh = import_Z1(z1, :household_balance_sheet)        # curated sets: z1_curated_sets()
 ```
 
-Values are as published: mostly millions of dollars, some percentages, `FA` flows at annual rates.
-See the [Z.1 guide](https://louloulibs.github.io/FinanceRoutines.jl/dev/man/z1/).
+Every release revises history: pin the release date, or keep the zip (`dir=`), to reproduce results.
+More in the [Z.1 guide](https://louloulibs.github.io/FinanceRoutines.jl/stable/man/z1).
 
-
-### Portfolio returns
+### Analytics
 
 ```julia
-# Use the adjusted CIZ returns created above, before any potentially one-to-many links.
-df_ew = calculate_portfolio_returns(df_msf_v2, :mthret_adj, :datem; weighting=:equal)
+# rolling regressions: 60-month betas, intercept in the first column
+β = calculate_rolling_betas([ones(n) mktrf], ret_rf; window = 60, min_data = 36)
 
-# Weight each return by the previous month's market capitalization.
-df_vw = calculate_portfolio_returns(df_msf_v2, :mthret_adj, :datem;
-    weighting=:value, weight_col=:mthprevcap)
+# equal- or value-weighted portfolio returns (weights: last month's market cap)
+vw = calculate_portfolio_returns(msf, :mthret_adj, :datem; weighting = :value, weight_col = :mthprevcap)
+
+# missing values, duplicate keys and suspicious values in a CRSP-style panel
+report = diagnose(msf)
 ```
 
-### Data diagnostics
-
-```julia
-report = diagnose(df_msf)    # detects legacy (date, ret, prc) or CIZ (mthcaldt, mthret, mthprc) names
-report[:missing_rates]      # fraction missing per column
-report[:duplicate_keys]     # duplicate (permno, date) pairs
-report[:suspicious_values]  # returns below -100% / above +100%, negative prices
-report[:columns_checked]    # which columns were used
-```
-
-### Event studies (experimental)
-
-> **Note:** `event_study` is experimental and has not been extensively validated against established implementations. Use with caution and verify results independently.
-
-```julia
-events = DataFrame(permno=[10001, 10002], event_date=[Date("2010-06-15"), Date("2011-03-21")])
-
-# daily returns plus the total market return (FF factors are excess returns, in percent)
-df_dsf_v2 = import_DSF_v2(wrds_conn; date_range=(Date(2009, 1, 1), Date(2011, 6, 30)))
-ff = import_FF3(frequency=:daily)
-transform!(ff, [:mktrf, :rf] => ((m, rf) -> (m .+ rf) ./ 100) => :mkt)
-df = leftjoin(select(df_dsf_v2, :permno, :dlycaldt => :date, :dlyret => :ret),
-              select(ff, :date, :mkt), on=:date)
-
-# Market-adjusted CARs and BHARs (default; windows are in trading days)
-results = event_study(events, df)
-
-# Market model with custom windows
-results = event_study(events, df;
-    event_window=(-5, 5), estimation_window=(-252, -21),
-    model=:market_model)
-```
-
-### Common operations in asset pricing
-
-Look in the documentation for a guide on how to estimate betas: over the whole sample and using rolling regressions.
-The package exports `calculate_rolling_betas`.
-
+`event_study` computes CARs and BHARs (it is experimental: check its results), and `bond_yield`
+solves for the yield of a coupon bond. The
+[documentation](https://louloulibs.github.io/FinanceRoutines.jl/stable/) has a guide for each.
 
 ## Coding agents
 
-Two [Agent Skills](https://agentskills.io) teach coding agents how to use this package:
+Three [Agent Skills](https://agentskills.io) teach coding agents how to use this package:
 
 - [`skills/financeroutines`](skills/financeroutines/SKILL.md): WRDS, CRSP, Compustat, factors, portfolios, betas and event studies
 - [`skills/financeroutines-yields`](skills/financeroutines-yields/SKILL.md): Treasury yield curves and bond yields
-- [`skills/financeroutines-z1`](skills/financeroutines-z1/SKILL.md): the Federal Reserve's Z.1 Financial Accounts (flow of funds)
+- [`skills/financeroutines-z1`](skills/financeroutines-z1/SKILL.md): the Federal Reserve's Z.1 Financial Accounts
 
 Copy the folders to where your agent looks for skills, for example `~/.claude/skills/`.
 
+## Other resources
 
-## Other references to work with financial data
+Julia packages for the same data:
 
-The package the closest to this one is
+- [WRDSMerger.jl](https://github.com/junder873/WRDSMerger.jl): CRSP, Compustat and their links
+- [WRDS.jl](https://github.com/elenev/WRDS.jl): wrappers for the WRDS Postgres database
 
-- [WrdsMerger.jl](https://github.com/junder873/WRDSMerger.jl); WrdsMerger is probably in a more stable state than this package.
-- [WRDS.jl](https://github.com/elenev/WRDS.jl); WRDS specific wrappers to interact with the Postgres database.
+Code I have used to process WRDS data:
 
-Other packages or sources of code I have used to process the WRDS data
+- [WRDS demo on momentum](https://wrds-www.wharton.upenn.edu/documents/1442/wrds_momentum_demo.html) (Python)
+- Tidy Finance [book](https://www.tidy-finance.org) and [repository](https://github.com/tidy-finance/website) (R)
+- [frenchdata](https://nareal.github.io/frenchdata/articles/basic_usage.html) (R)
+- Ian Gow's [Empirical Research in Accounting](https://iangow.github.io/far_book/) (R)
+- [Open Source Asset Pricing](https://github.com/OpenSourceAP/CrossSection/tree/master) (Stata)
 
-- [WRDS demo on momentum](https://wrds-www.wharton.upenn.edu/documents/1442/wrds_momentum_demo.html) (python)
-- Tidy Finance [Book](https://www.tidy-finance.org) and [repo](https://github.com/tidy-finance/website) (R)
-- French data [package](https://nareal.github.io/frenchdata/articles/basic_usage.html) (R)
-- Ian Gow's Empirical Research in Accounting [Book](https://iangow.github.io/far_book/) (R)
-- Replication [Open Source AP](https://github.com/OpenSourceAP/CrossSection/tree/master) (stata)
+Missing a dataset? [Suggestions](https://github.com/LouLouLibs/FinanceRoutines.jl/issues) are welcome.
 
+## Other packages
 
+- [BazerData.jl](https://github.com/LouLouLibs/BazerData.jl): Stata-style tools for DataFrames (tabulate, xtile, winsorize, panels)
+- [BazerUtils.jl](https://github.com/LouLouLibs/BazerUtils.jl): logging and other utilities
+- [TigerFetch.jl](https://github.com/LouLouLibs/TigerFetch.jl): download shapefiles from the US Census
 
+## License
 
-[docs-stable-img]: https://img.shields.io/badge/docs-stable-blue.svg
-[docs-stable-url]: https://louloulibs.github.io/FinanceRoutines.jl/
-[docs-latest-img]: https://img.shields.io/badge/docs-latest-blue.svg
-[docs-latest-url]: https://louloulibs.github.io/FinanceRoutines.jl/
- 
+[MIT](LICENSE)
