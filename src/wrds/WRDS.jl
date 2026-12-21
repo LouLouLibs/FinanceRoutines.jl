@@ -25,6 +25,18 @@ function _wrds_dataframe(conn::WRDSConnection, query::AbstractString, parameters
     end
 end
 
+# The build functions take `logging_level` like the imports; `verbose` is a deprecated alias
+function _build_logging_level(logging_level::Symbol, verbose, fname::Symbol)
+    level = logging_level
+    if !isnothing(verbose)
+        Base.depwarn("`verbose` is deprecated in `$fname`; use `logging_level = :info` (or `:none`)", fname)
+        level = verbose ? :info : :none
+    end
+    level in (:debug, :info, :none) ||
+        throw(ArgumentError("logging_level must be :debug, :info or :none; got :$level"))
+    return level
+end
+
 function _import_progress(level, message)
     if level == :debug
         @debug message

@@ -21,7 +21,7 @@
         @test all(df_GSW.date .<= Date("1989-12-31"))
         
         # Test date range validation
-        @test_logs (:warn, "starting date posterior to end date ... shuffling them around") match_mode=:any import_gsw_parameters(path=gsw_file, date_range = (Date("1990-01-01"), Date("1980-01-01")));
+        @test_logs (:warn, r"Start date after end date") match_mode=:any import_gsw_parameters(path=gsw_file, date_range = (Date("1990-01-01"), Date("1980-01-01")));
         
         # Test missing data handling (-999 flags)
         @test any(ismissing, df_GSW.TAU2)  # Should have some missing τ₂ values in this period

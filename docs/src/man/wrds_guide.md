@@ -56,7 +56,7 @@ return is -68.4%.
 
 ```julia
 df_msf = import_MSF_v2(wrds_conn; date_range = (date_init, Dates.today()))
-build_MSF_v2!(df_msf; verbose = true)
+build_MSF_v2!(df_msf; logging_level = :info)
 ```
 
 | `mthret_adj_src` | treatment | n (1990+) |

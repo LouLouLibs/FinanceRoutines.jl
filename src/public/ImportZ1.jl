@@ -428,9 +428,7 @@ function import_Z1(z1::Z1Release, series;
     allow_missing::Bool=false)
 
     format in (:long, :wide) || throw(ArgumentError("format must be :long or :wide; got :$format"))
-    if !isnothing(date_range) && date_range[1] > date_range[2]
-        throw(ArgumentError("date_range starts after it ends: $(date_range)"))
-    end
+    isnothing(date_range) || (date_range = _validate_date_range(date_range; earliest=nothing))
 
     request = _z1_request(series)
     freq = _z1_frequency(request, frequency)

@@ -66,7 +66,7 @@ delisting months, but not all — `mthdelflg` records the exceptions. `build_MSF
 return along with a column saying how each value was produced:
 
 ```julia
-build_MSF_v2!(df_msf_v2; verbose = true)
+build_MSF_v2!(df_msf_v2; logging_level = :info)
 # mthret_adj      delisting-adjusted return (mthret itself is left untouched)
 # mthret_adj_src  :crsp | :delret | :imputed | :partial | :unavailable
 ```

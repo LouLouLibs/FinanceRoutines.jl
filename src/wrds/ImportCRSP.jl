@@ -48,7 +48,7 @@ credentials when `user` is empty), passes every other keyword through, and close
 """
 function import_MSF(wrds_conn::WRDSConnection;
     date_range::Tuple{Date, Date} = (CRSP_START, Dates.today()),
-    variables::Vector{String} = [""]
+    variables::Union{Nothing,Vector{String}} = nothing
     )
 
     date_range = _validate_date_range(date_range)
@@ -58,7 +58,7 @@ function import_MSF(wrds_conn::WRDSConnection;
     msedelist_default = ["DLRET", "DLSTCD"]
 
     # extra variables come from msf if it has them, otherwise from msenames
-    extra = setdiff(unique(filter(!isempty, uppercase.(variables))),
+    extra = setdiff(unique(filter(!isempty, uppercase.(something(variables, String[])))),
         vcat(msf_default, msenames_default, msedelist_default))
     msf_cols = _get_postgres_columns("crsp", "msf"; wrds_conn=wrds_conn)
     msenames_cols = _get_postgres_columns("crsp", "msenames"; wrds_conn=wrds_conn)
@@ -125,7 +125,7 @@ _market_cap(s, p) = s * abs(p)
 _market_cap(s::Integer, p::Integer) = widen(s) * abs(widen(p))
 
 """
-    build_MSF!(df_msf::DataFrame; missing_delisting_return, save, trim_cols, clean_cols, verbose)
+    build_MSF!(df_msf::DataFrame; missing_delisting_return, save, trim_cols, clean_cols, logging_level)
 
 Clean up the legacy CRSP Monthly Stock File (see [`import_MSF`](@ref)): add the market cap
 `mktcap` (missing when zero), its one-month lag `l1m_mktcap`, and the delisting-adjusted return
@@ -149,6 +149,8 @@ Clean up the legacy CRSP Monthly Stock File (see [`import_MSF`](@ref)): add the 
 - `trim_cols::Bool`: Only keep a subset of relevant columns in the final dataset: `permno`,
   `date`, `datem`, `ret`, `ret_adj`, `mktcap`, `l1m_mktcap`, `retx`, `naics`, `hsiccd` and `siccd` when present
 - `clean_cols::Bool`: Clean up the columns of the dataframe to be of type Float64; Default is `false` and leaves the Decimal type intact
+- `logging_level::Symbol`: progress messages at `:none` (default), `:info` or `:debug`
+  (`verbose=true` is deprecated: use `logging_level=:info`)
 
 # Returns
 - `df::DataFrame`: DataFrame with crsp MSF file "cleaned"
@@ -159,9 +161,11 @@ function build_MSF!(
     save::AbstractString = "",
     trim_cols::Bool = false,
     clean_cols::Bool=false,
-    verbose::Bool=false
+    logging_level::Symbol=:none,
+    verbose::Union{Nothing,Bool}=nothing
     )
 
+    level = _build_logging_level(logging_level, verbose, :build_MSF!)
     required = ["shrout", "prc", "permno", "datem", "dlstcd", "ret", "dlret"]
     missing_cols = setdiff(required, names(df))
     !isempty(missing_cols) && throw(ArgumentError("Missing required columns: $(join(missing_cols, ", "))"))
@@ -201,7 +205,7 @@ function build_MSF!(
     end
 
     if clean_cols
-        verbose && (@info ". Converting decimal type columns to Float64.")
+        _import_progress(level, ". Converting decimal type columns to Float64.")
         _float64_columns!(df)
     end
 
@@ -215,9 +219,9 @@ end
 
 # --
 """
-    build_MSF(df; missing_delisting_return, save, trim_cols, clean_cols, verbose)
+    build_MSF(df; missing_delisting_return, save, trim_cols, clean_cols, logging_level)
     build_MSF(wrds_conn; date_range, variables, missing_delisting_return, save, trim_cols,
-        clean_cols, verbose)
+        clean_cols, logging_level)
     build_MSF(; user="", password="", <same keywords as with a connection>)
 
 Non-mutating [`build_MSF!`](@ref): on a copy of `df`, or on a fresh [`import_MSF`](@ref) download
@@ -230,29 +234,33 @@ function build_MSF(
     save::AbstractString = "",
     trim_cols::Bool = false,
     clean_cols::Bool=false,
-    verbose::Bool=false
+    logging_level::Symbol=:none,
+    verbose::Union{Nothing,Bool}=nothing
     )
 
     df_res = copy(df)
     build_MSF!(df_res; missing_delisting_return = missing_delisting_return,
-        save = save, trim_cols = trim_cols, clean_cols = clean_cols, verbose = verbose)
+        save = save, trim_cols = trim_cols, clean_cols = clean_cols,
+        logging_level = logging_level, verbose = verbose)
     return df_res
 end
 
 # --
 function build_MSF(wrds_conn::WRDSConnection;
     date_range::Tuple{Date, Date} = (CRSP_START, Dates.today()),
-    variables::Vector{String} = [""],
+    variables::Union{Nothing,Vector{String}} = nothing,
     missing_delisting_return::Union{Real,Nothing} = -0.30,
     save::AbstractString = "",
     trim_cols::Bool = false,
     clean_cols::Bool = false,
-    verbose::Bool = false
+    logging_level::Symbol = :none,
+    verbose::Union{Nothing,Bool} = nothing
     )
 
     df = import_MSF(wrds_conn; date_range=date_range, variables=variables)
     build_MSF!(df; missing_delisting_return=missing_delisting_return,
-        save=save, trim_cols=trim_cols, clean_cols=clean_cols, verbose=verbose)
+        save=save, trim_cols=trim_cols, clean_cols=clean_cols,
+        logging_level=logging_level, verbose=verbose)
     return df
 end
 
@@ -265,7 +273,7 @@ end
 
 # --------------------------------------------------------------------------------------------------
 """
-    build_MSF_v2!(df; missing_delisting_return, save, clean_cols, verbose)
+    build_MSF_v2!(df; missing_delisting_return, save, clean_cols, logging_level)
 
 Add delisting-adjusted returns to a CRSP CIZ monthly stock file (see [`import_MSF_v2`](@ref)).
 
@@ -297,7 +305,9 @@ or check the valuation date when constructing signals that must be known at mont
   Pass `nothing` to disable imputation.
 - `save::String`: write a gzipped copy to `\$save/msf_v2.csv.gz`.
 - `clean_cols::Bool`: convert `Decimal` columns to `Float64`.
-- `verbose::Bool`: print how many rows fell into each `mthret_adj_src` bucket.
+- `logging_level::Symbol`: `:info` (or `:debug`) reports how many rows fell into each
+  `mthret_adj_src` bucket; `:none` (default) is quiet. `verbose=true` is deprecated: use
+  `logging_level=:info`.
 
 # Returns
 - `df::DataFrame`: the input, modified in place.
@@ -305,7 +315,7 @@ or check the valuation date when constructing signals that must be known at mont
 # Examples
 ```julia
 df = import_MSF_v2(wrds_conn; date_range = (Date("2000-01-01"), Date("2002-01-01")))
-build_MSF_v2!(df; verbose = true)
+build_MSF_v2!(df; logging_level = :info)
 
 # to reproduce the legacy SIZ -1.0 catch-all:
 df.mthret_adj[df.mthret_adj_src .== :unavailable] .= -1.0
@@ -318,9 +328,11 @@ function build_MSF_v2!(
     missing_delisting_return::Union{Real,Nothing} = -0.30,
     save::AbstractString = "",
     clean_cols::Bool = false,
-    verbose::Bool = false
+    logging_level::Symbol = :none,
+    verbose::Union{Nothing,Bool} = nothing
     )
 
+    level = _build_logging_level(logging_level, verbose, :build_MSF_v2!)
     required = ["mthret", "mthdelflg"]
     missing_cols = setdiff(required, names(df))
     !isempty(missing_cols) && throw(ArgumentError(
@@ -336,18 +348,16 @@ function build_MSF_v2!(
             missing_delisting_return=missing_delisting_return)) =>
         [:mthret_adj, :mthret_adj_src])
 
-    if verbose
+    if level !== :none
         counts = sort(combine(groupby(df, :mthret_adj_src), nrow => :n), :n, rev = true)
-        @info ". Delisting treatment applied to $(nrow(df)) security-months:"
-        for r in eachrow(counts)
-            println("    ", rpad(string(r.mthret_adj_src), 14), r.n)
-        end
-        isempty(event_cols) && @info ". No delisting event columns found; " *
-            "call `import_MSF_v2(...; delisting=true)` to adjust G-flagged months."
+        _import_progress(level, ". Delisting treatment applied to $(nrow(df)) security-months:\n" *
+            join(["    " * rpad(string(r.mthret_adj_src), 14) * string(r.n) for r in eachrow(counts)], "\n"))
+        isempty(event_cols) && _import_progress(level, ". No delisting event columns found; " *
+            "call `import_MSF_v2(...; delisting=true)` to adjust G-flagged months.")
     end
 
     if clean_cols
-        verbose && (@info ". Converting decimal type columns to Float64.")
+        _import_progress(level, ". Converting decimal type columns to Float64.")
         _float64_columns!(df)
     end
 
@@ -361,7 +371,7 @@ end
 
 # --
 """
-    build_MSF_v2(df; missing_delisting_return, save, clean_cols, verbose)
+    build_MSF_v2(df; missing_delisting_return, save, clean_cols, logging_level)
 
 Non-mutating version of [`build_MSF_v2!`](@ref).
 """
@@ -370,12 +380,14 @@ function build_MSF_v2(
     missing_delisting_return::Union{Real,Nothing} = -0.30,
     save::AbstractString = "",
     clean_cols::Bool = false,
-    verbose::Bool = false
+    logging_level::Symbol = :none,
+    verbose::Union{Nothing,Bool} = nothing
     )
 
     df_res = copy(df)
     build_MSF_v2!(df_res; missing_delisting_return = missing_delisting_return,
-        save = save, clean_cols = clean_cols, verbose = verbose)
+        save = save, clean_cols = clean_cols,
+        logging_level = logging_level, verbose = verbose)
     return df_res
 end
 # --------------------------------------------------------------------------------------------------
@@ -419,14 +431,14 @@ credentials when `user` is empty), passes every other keyword through, and close
 """
 function import_MSF_v2(wrds_conn::WRDSConnection;
     date_range::Tuple{Date, Date} = (CRSP_START, Dates.today()),
-    variables::Vector{String} = [""],
+    variables::Union{Nothing,Vector{String}} = nothing,
     delisting::Bool = true,
     common_stock_only::Bool = true,
     logging_level::Symbol = :debug,
     )
 
     date_range = _validate_date_range(date_range)
-    extra = unique(filter(!isempty, uppercase.(variables)))
+    extra = unique(filter(!isempty, uppercase.(something(variables, String[]))))
 
     # ----------------------------------------------------------------------------------------------
     _import_progress(logging_level, "Getting monthly stock file (CIZ) ... msf_v2")

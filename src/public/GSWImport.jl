@@ -111,11 +111,7 @@ function _clean_gsw_data(df_raw::DataFrame,
     
     # Apply date filtering if specified
     if !isnothing(date_range)
-        start_date, end_date = date_range
-        if start_date > end_date
-            @warn "starting date posterior to end date ... shuffling them around"
-            start_date, end_date = min(start_date, end_date), max(start_date, end_date)
-        end
+        start_date, end_date = _validate_date_range(date_range; earliest=nothing)
         filter!(row -> start_date <= row.date <= end_date, df)
     end
     
