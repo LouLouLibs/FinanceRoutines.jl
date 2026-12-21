@@ -7,31 +7,45 @@
 #
 # It reads WRDS_USERNAME and WRDS_PWD from the environment, or asks for them.
 #
-# Only the two SVGs are written: monthly totals, no security-level data.
+# The monthly totals are saved in docs/scripts/crsp_universe.csv (ignored by git). When that file
+# exists the figure is redrawn from it without WRDS; delete it to download again. No
+# security-level data is kept.
 
-using FinanceRoutines, DataFrames, Dates, PeriodicalDates
+using FinanceRoutines, CSV, DataFrames, Dates, PeriodicalDates
 include(joinpath(@__DIR__, "..", "figtheme.jl"))
 
-user, password = get(ENV, "WRDS_USERNAME", ""), get(ENV, "WRDS_PWD", "")   # empty: prompt
-msf = with_wrds_connection(; user, password) do conn
-    import_MSF_v2(conn; common_stock_only = true, delisting = false, logging_level = :info)
+cache = joinpath(@__DIR__, "crsp_universe.csv")
+if isfile(cache)
+    universe = CSV.read(cache, DataFrame)
+    universe.datem = MonthlyDate.(universe.datem)
+else
+    user, password = get(ENV, "WRDS_USERNAME", ""), get(ENV, "WRDS_PWD", "")   # empty: prompt
+    msf = with_wrds_connection(; user, password) do conn
+        import_MSF_v2(conn; common_stock_only = true, delisting = false, logging_level = :info)
+    end
+    # securities (permnos, not firms) and their total market value, by month
+    universe = combine(groupby(msf, :datem),
+        :permno => (p -> length(unique(p))) => :securities,
+        :mthcap => (c -> sum(skipmissing(c)) / 1e9) => :market_cap_tn)   # mthcap: $ thousands
+    sort!(universe, :datem)
+    filter!(row -> row.datem < MonthlyDate(today()), universe)
+    CSV.write(cache, transform(universe, :datem => ByRow(d -> Date(d)) => :datem))
 end
-
-# securities (permnos, not firms) and their total market value, by month
-universe = combine(groupby(msf, :datem),
-    :permno => (p -> length(unique(p))) => :securities,
-    :mthcap => (c -> sum(skipmissing(c)) / 1e9) => :market_cap_tn)   # mthcap is in $ thousands
-sort!(universe, :datem)
-filter!(row -> row.datem < MonthlyDate(today()), universe)
 println(first(universe, 2), "\n", last(universe, 2))
 
 made = Dates.format(today(), "u yyyy")
+first_month, last_month = (Dates.format(Date(d), "u yyyy") for d in extrema(universe.datem))
 x = [year(d) + (month(d) - 0.5) / 12 for d in universe.datem]
 
 cd(joinpath(@__DIR__, "..", "src", "assets")) do
     figure("crsp_universe"; alt = "Number of US common stocks and their total market value in CRSP", size = (700, 460)) do fig, mode, colors, ink
-        Label(fig[0, 1], "CRSP monthly stock file (CIZ), US common stocks; made $(made)";
-            halign = :left, color = ink.muted, fontsize = 12)
+        # title and subtitle; tellwidth = false, or the column is only as wide as the text
+        head = GridLayout(fig[0, 1]; tellwidth = false)
+        Label(head[1, 1], "US common stocks in CRSP"; halign = :left, tellwidth = false,
+            font = :bold, fontsize = 15, color = ink.text)
+        Label(head[2, 1], "Monthly, $(first_month) to $(last_month). Made $(made).";
+            halign = :left, tellwidth = false, color = ink.muted, fontsize = 12)
+        rowgap!(head, 2)
         ax1 = Axis(fig[1, 1]; title = "Number of securities", titlesize = 13,
             ytickformat = v -> tick_number.(round.(Int, v)))
         ax2 = Axis(fig[2, 1]; title = "Total market value, trillions of dollars (log scale)", titlesize = 13,

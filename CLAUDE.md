@@ -56,6 +56,9 @@ julia --project=. -e 'using Pkg; Pkg.test()'
   (not in the docs environment)
 - Figures: `docs/figtheme.jl` (`figure(name; alt) do fig, mode, colors, ink ... end`) saves light and dark
   SVGs next to the page and returns Markdown, so VitePress bundles them. HTML output would not be bundled
-- WRDS figure: `docs/scripts/wrds_figure.jl`, run by hand (one Duo push), commits `docs/src/assets/crsp_universe_*.svg`
+- WRDS figure: `docs/scripts/wrds_figure.jl`, run by hand (one Duo push), commits `docs/src/assets/crsp_universe_*.svg`;
+  it keeps the monthly totals in `docs/scripts/crsp_universe.csv` (ignored by git) to redraw without WRDS
+- WRDS data on the site: plots, summary statistics and the odd illustrative value are fine; no database
+  artifacts (extracts, files of rows, CUSIP lists) in the repository or on the site
 - README images: `docs/scripts/readme_images.jl` writes `docs/images/` (no WRDS)
 - Pull requests get a preview at `https://louloulibs.github.io/FinanceRoutines.jl/previews/PR<n>/`
