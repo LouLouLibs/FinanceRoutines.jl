@@ -1,6 +1,6 @@
 # FinanceRoutines.jl Changelog
 
-## Unreleased
+## v0.7.0
 
 ### Z.1 Financial Accounts (flow of funds)
 - New: import the Federal Reserve's Z.1 Financial Accounts. `z1_release` opens a release (the
