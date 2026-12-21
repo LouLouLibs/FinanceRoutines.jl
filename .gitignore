@@ -3,6 +3,8 @@
 # STANDARD JULIA IGNORE
 /Manifest.toml
 docs/build/
+docs/Manifest.toml
+docs/node_modules/
 
 .DS_Store
 docs/.DS_Store
