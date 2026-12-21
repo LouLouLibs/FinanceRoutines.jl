@@ -1,6 +1,6 @@
 #! /usr/bin/env julia
 # --------------------------------------------------------------------------------------------------
-# Merge_CRSP_Comp.jl
+# LinkCRSPComp.jl (was Merge_CRSP_Comp.jl)
 
 # Collection of functions that get the link files from crsp/compustat
 # --------------------------------------------------------------------------------------------------

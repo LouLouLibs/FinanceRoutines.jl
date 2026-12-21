@@ -28,22 +28,32 @@ import ZipFile
 
 
 # --------------------------------------------------------------------------------------------------
-# Import functions
-include("Utilities.jl")
-include("Download.jl")
-include("betas.jl")
-include("ImportFamaFrench.jl")
-include("ImportZ1.jl")
-include("Z1CuratedSets.jl")
-include("GSW.jl")
-include("BondPricing.jl")
-include("CRSPDelisting.jl")
-include("ImportCRSP.jl")
-include("ImportComp.jl")
-include("Merge_CRSP_Comp.jl")
-include("PortfolioUtils.jl")
-include("Diagnostics.jl")
-include("EventStudy.jl")
+# Source files
+include("Utilities.jl")              # generic helpers (date ranges, sorted keys, finite values)
+
+# public data: Fama-French, GSW yield curve, Z.1 Financial Accounts
+include("public/Download.jl")
+include("public/ImportFamaFrench.jl")
+include("public/GSWParameters.jl")
+include("public/GSWImport.jl")
+include("public/GSWCurves.jl")
+include("public/GSWDataFrames.jl")
+include("public/ImportZ1.jl")
+include("public/Z1CuratedSets.jl")
+
+# WRDS: CRSP, Compustat and the link between them
+include("wrds/WRDS.jl")
+include("wrds/CRSPDelisting.jl")
+include("wrds/ImportCRSP.jl")
+include("wrds/ImportComp.jl")
+include("wrds/LinkCRSPComp.jl")
+
+# analytics
+include("analytics/BondPricing.jl")
+include("analytics/RollingBetas.jl")
+include("analytics/PortfolioUtils.jl")
+include("analytics/Diagnostics.jl")
+include("analytics/EventStudy.jl")
 # --------------------------------------------------------------------------------------------------
 
 

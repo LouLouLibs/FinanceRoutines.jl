@@ -1,5 +1,5 @@
 # --------------------------------------------------------------------------------------------------
-# betas.jl
+# RollingBetas.jl (was betas.jl)
 
 # estimating regressions on financial data ...
 
