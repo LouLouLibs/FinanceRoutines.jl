@@ -12,17 +12,29 @@ each event it returns the cumulative abnormal return (CAR) and the buy-and-hold 
 using FinanceRoutines, DataFrames, Dates, Statistics, Random
 include(pkgdir(FinanceRoutines, "docs", "figtheme.jl"))
 
-function plot_car_path(path)
-    figure("event_car_path"; alt = "Average cumulative abnormal return from day -10 to day +10", size = (700, 340)) do fig, mode, colors, ink
-        ax = Axis(fig[1, 1]; title = "The jump shows up on day 0",
-            subtitle = "Average CAR from day -10, percent, with ±2 standard errors. Market model.",
+function plot_car_path(path, n_events, ff)
+    yr(d) = Dates.format(d, "yyyy")
+    cap = "Simulated stock returns; market return from Kenneth French's " *
+        "Data Library, daily, $(yr(first(ff.date))) to $(yr(last(ff.date))). " *
+        "Standard errors are std(car) / sqrt(n) across the $(n_events) " *
+        "events; the bands are pointwise. The example ignores dependence " *
+        "across events, which matters in empirical applications."
+    figure("event_car_path";
+           alt = "Mean cumulative abnormal return from day -10 to day +10",
+           caption = cap, size = (700, 340)) do fig, mode, colors, ink
+        ax = Axis(fig[1, 1];
+            title = "Mean cumulative abnormal return around simulated events",
+            subtitle = "Market model, $(n_events) events, percent. " *
+                       "Shading indicates ±2 standard errors.",
             xlabel = "Trading days relative to the event", xticks = -10:2:10,
             ytickformat = v -> string.(round.(Int, v)) .* "%")
         hlines!(ax, [0.0]; color = ink.muted, linewidth = 0.8)
-        vlines!(ax, [0.0]; color = ink.muted, linewidth = 0.8, linestyle = :dash)
-        band!(ax, path.day, 100 .* (path.mean_car .- 2 .* path.se), 100 .* (path.mean_car .+ 2 .* path.se);
-            color = (colors[1], 0.2))
-        scatterlines!(ax, path.day, 100 .* path.mean_car; color = colors[1], markersize = 6)
+        vlines!(ax, [0.0]; color = ink.muted, linewidth = 0.8,
+                linestyle = :dash)
+        band!(ax, path.day, 100 .* (path.mean_car .- 2 .* path.se),
+              100 .* (path.mean_car .+ 2 .* path.se); color = (colors[1], 0.2))
+        scatterlines!(ax, path.day, 100 .* path.mean_car; color = colors[1],
+                      markersize = 6)
         xlims!(ax, -10.5, 10.5)
     end
 end
@@ -34,28 +46,30 @@ end
 
 - `events`: one row per event, with an identifier (`permno` by default) and the event date
   (`event_date`).
-- `returns`: a daily panel with the identifier, the date (`date`), the stock return (`ret`) and,
-  for the models that use the market, the **total** market return (`mkt`), in the same units as
-  `ret`.
+- `returns`: one row per security and trading date, with the identifier and the date (`date`).
+  Supply simple stock returns (`ret`) as decimals. The market-adjusted and market-model
+  specifications also require the **total** market return (`mkt`), in decimals.
 
 The keywords `id_col`, `date_col`, `ret_col`, `event_date_col` and `market_col` change those names.
 
 
-## A synthetic test
+## Simulation design
 
-To see what the function picks up, we build stocks whose abnormal return we know. The market is
-the daily Fama-French market from [Fama-French factors](fama_french.md). The factors are excess
-returns in percent, so the total market return in decimals is `(mktrf + rf) / 100`:
+The simulation imposes a known abnormal return on each event date. The market return is the daily
+market factor from [Fama–French factors](fama_french.md). The factors are excess returns in
+percent, so the total market return in decimals is `(mktrf + rf) / 100`:
 
 ```@example es
+using FinanceRoutines, DataFrames, Dates, Statistics, Random
+
 ff = import_FF3(frequency = :daily)
 filter!(row -> Date(2000, 1, 1) <= row.date <= Date(2024, 12, 31), ff)
 ff.mkt = (ff.mktrf .+ ff.rf) ./ 100
 nrow(ff)
 ```
 
-Four stocks have betas from 0.6 to 1.5. Each stock's daily return is a constant, plus beta times
-the market, plus noise with a standard deviation of 1%:
+Four simulated stocks have betas from 0.6 to 1.5. Each stock's daily return is a constant, plus
+beta times the market return, plus noise with a standard deviation of 1%:
 
 ```@example es
 rng = Xoshiro(1)
@@ -67,8 +81,9 @@ first(returns, 3)
 ```
 
 Each stock has an event every 300 trading days, starting after the first 300 so that every event
-has a full estimation window. The spacing also keeps one event out of the next one's estimation
-window, where its jump would distort the benchmark. On each event day the stock gets an extra +4%:
+has a full estimation window. With this spacing, no event falls in the estimation window of
+another event of the same stock. On each event date the stock's return is increased by 4
+percentage points:
 
 ```@example es
 events = DataFrame(permno = Int[], event_date = Date[])
@@ -103,8 +118,13 @@ first(res, 3)
 | `bhar` | product of (1 + return) minus product of (1 + benchmark) over the window |
 | `n_obs` | days in the window with both a finite return and a finite benchmark |
 
-Returns are decimals: a `car` of 0.04 is 4%. The day-0 jump is 4% for every event; the rest of
-each `car` is noise. Over the 80 events, the three models give:
+CAR and BHAR use the observations for which both the stock return and the benchmark are finite. A
+window with no valid observations returns `missing` for both measures and zero for `n_obs`. To
+restrict the sample to complete windows, retain events whose `n_obs` equals the window length.
+
+Returns are decimals: a `car` of 0.04 is 4%. The imposed abnormal return is 4% for every event;
+the remainder of each `car` is noise. Across the events, the three models give (rounded to four
+decimals):
 
 ```@example es
 models = [:market_adjusted, :market_model, :mean_adjusted]
@@ -112,28 +132,31 @@ by_model(m) = insertcols(
     event_study(events, returns; event_window = (-5, 5), model = m),
     :model => m)
 all_res = vcat(by_model.(models)...)
-combine(groupby(all_res, :model),
-        :car => mean => :mean_car, :car => std => :sd_car)
+r4(x) = round(x; digits = 4)
+combine(groupby(all_res, :model), :car => r4 ∘ mean => :mean_car,
+        :car => r4 ∘ std => :sd_car, nrow => :n_events)
 ```
 
-All three find about 4% on average. They differ in how much market noise they leave in each CAR:
+All three report a mean CAR of about 4%. They differ in how much of the market return remains in
+each CAR:
 
 - `:market_model` estimates α and β by OLS on the estimation window (`estimation_window`, by
   default trading days −260 to −11) and uses α + β × market as the benchmark. It removes each
-  stock's own exposure to the market, so its CARs vary least.
+  stock's estimated exposure to the market; in this simulation its CARs have the lowest standard
+  deviation.
 - `:market_adjusted` assumes a beta of 1. For a stock with a beta of 1.5, half of each market move
   is left in the abnormal return.
 - `:mean_adjusted` uses the stock's mean return over the estimation window and ignores the
-  market. Every market move ends up in the abnormal return.
+  market. The entire market return remains in the abnormal return.
 
-Standard errors, test statistics and cross-sectional aggregation are left to you.
+`event_study` does not compute standard errors, test statistics or cross-sectional aggregates.
 
 
-## The CAR day by day
+## Mean cumulative abnormal returns
 
-`event_study` returns one CAR per event, not daily abnormal returns. To follow the CAR through the
+`event_study` returns one CAR per event, not daily abnormal returns. To trace the CAR through the
 window, call it with windows that start on day −10 and end on each day from −10 to +10. The
-estimation window stays the same, so the benchmark does not change:
+estimation window is the same in every call, so the benchmark does not change:
 
 ```@example es
 path = DataFrame(map(-10:10) do k
@@ -142,14 +165,15 @@ path = DataFrame(map(-10:10) do k
                       model = :market_model).car
     (day = k, mean_car = mean(car), se = std(car) / sqrt(length(car)))
 end)
-path[9:13, :]
+transform(path[9:13, :], [:mean_car, :se] .=> ByRow(r4); renamecols = false)
 ```
 
 ```@example es
-plot_car_path(path) # hide
+plot_car_path(path, nrow(events), ff) # hide
 ```
 
-Before day 0 the average CAR stays near zero. It jumps by about 4% on day 0 and stays there.
+The mean CAR increases by about 4 percentage points on day 0. Before day 0 the ±2 standard error
+band includes zero; from day 0 onward it includes the imposed 4%.
 
 
 ## Windows and missing results
@@ -183,7 +207,7 @@ an `ArgumentError`; and the models that use the market throw one if `returns` ha
 
 ## With CRSP
 
-This needs a WRDS account (see [Getting started](getting_started.md)), so the code below is not
+This requires a WRDS account (see [Getting started](getting_started.md)), so the code below is not
 run when this site is built.
 
 ```julia

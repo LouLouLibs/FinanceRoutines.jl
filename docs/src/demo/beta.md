@@ -1,8 +1,7 @@
 # Rolling betas
 
-[`calculate_rolling_betas`](@ref) runs a least-squares regression on every window of a sample and
-returns one row of coefficients per date. It is fast enough to run on the whole CRSP monthly panel,
-stock by stock, in seconds.
+[`calculate_rolling_betas`](@ref) estimates ordinary least-squares regressions over successive
+windows of observations. The result contains one row of coefficients for each row of the input.
 
 ```@setup beta
 using FinanceRoutines, DataFrames, Dates, Statistics, PeriodicalDates
@@ -10,10 +9,21 @@ include(pkgdir(FinanceRoutines, "docs", "figtheme.jl"))
 
 function plot_beta(d)
     x = [year(t) + (month(t) - 0.5) / 12 for t in d.datem]
-    figure("beta_stock_bond"; alt = "Rolling 5-year beta of 10-year Treasury returns on the stock market", size = (700, 340)) do fig, mode, colors, ink
-        ax = Axis(fig[1, 1]; title = "The stock-bond beta changes sign",
-            subtitle = "Beta of 10-year Treasury zero excess returns on the market excess return, rolling 60 months")
-        i0 = findfirst(!ismissing, d.beta)
+    i0 = findfirst(!ismissing, d.beta)
+    mY(t) = Dates.format(Date(year(t), month(t)), "u yyyy")
+    d0, d1 = mY(d.datem[i0]), mY(last(d.datem))
+    cap = "Sources: Federal Reserve Board, Gürkaynak–Sack–Wright yield " *
+        "curve, and Kenneth French's Data Library. Estimates for the " *
+        "60 months ending in each month, $(d0) to $(d1). " *
+        "The regression includes an intercept. Both returns are in excess " *
+        "of the one-month Treasury bill rate. Shaded intervals are NBER " *
+        "recessions."
+    figure("beta_stock_bond";
+           alt = "Rolling 5-year market beta of 10-year Treasury returns",
+           caption = cap, size = (700, 340)) do fig, mode, colors, ink
+        ax = Axis(fig[1, 1]; title = "Rolling market beta of Treasury bonds",
+            subtitle = "10-year zero-coupon Treasury excess returns. " *
+                       "Monthly OLS estimates over 60 months.")
         shade_recessions!(ax, mode; from = x[i0], to = last(x))
         hlines!(ax, [0.0]; color = ink.muted, linewidth = 0.8)
         lines!(ax, x, d.beta; color = colors[1])
@@ -22,13 +32,17 @@ function plot_beta(d)
 end
 ```
 
-## The stock-bond beta, on public data
+## Stock–bond beta
 
-How much does a 10-year Treasury bond move with the stock market? We use the market factor from
-[Fama-French](../man/fama_french.md) and the 10-year zero-coupon return from the
-[Treasury yield curve](../man/yield_curve_gsw.md), both monthly.
+The following example estimates the market beta of monthly returns on a 10-year zero-coupon
+Treasury bond. The market return is the market factor from
+[Fama–French factors](../man/fama_french.md); the bond return is computed from the
+[Treasury yield curve](../man/yield_curve_gsw.md). Both are measured in excess of the one-month
+Treasury bill rate.
 
 ```@example beta
+using FinanceRoutines, DataFrames, Dates, PeriodicalDates
+
 ff = import_FF3()
 
 gsw = import_gsw_parameters()
@@ -47,7 +61,9 @@ last(d, 3)
 
 `calculate_rolling_betas(X, y)` regresses `y` on the columns of `X`; add a column of ones for the
 intercept. Row `i` of the result holds the coefficients estimated on the `window` rows ending at
-`i`. Setting `min_data` equal to `window` asks for complete windows only:
+row `i`; the first `window - 1` rows are always `missing`. `min_data` is the minimum number of
+complete rows (no missing value in `y` or `X`) within a window. Setting `min_data` equal to
+`window` requires complete windows:
 
 ```@example beta
 X = [ones(nrow(d)) d.market_excess]
@@ -60,15 +76,15 @@ last(select(d, :datem, :beta), 3)
 plot_beta(d) # hide
 ```
 
-Until the late 1990s bonds rose and fell with stocks: inflation news hurt both. From around 2001
-the beta was negative, so Treasuries hedged equity risk, with brief reversals during the 2008–09
-crisis. It turned positive again in 2022, when inflation returned.
+The estimated beta was generally positive before 2000 and negative from the early 2000s through
+2021. It became positive again in 2022.
 
 
 ## Stock betas from CRSP
 
-The same function estimates betas stock by stock. This needs a WRDS account (see
-[Getting started](../man/getting_started.md)), so the code below is not run when this site is built.
+The same function estimates betas stock by stock. This requires a WRDS account (see
+[Getting started](../man/getting_started.md)), so the code below is not run when this site is
+built.
 
 ```julia
 using FinanceRoutines
@@ -104,30 +120,37 @@ df_capm = @p df_msf |>
     end
 ```
 
-Rolling three-factor betas, over 60 months with at least 36 observations:
+A window consists of rows of the data, not calendar months: if a stock has a gap in its returns, a
+60-row window covers more than five years. Fill the gaps first if that matters.
+
+The following code estimates rolling three-factor betas over 60 rows, requiring at least 36
+complete observations in each window. A stock's first estimate is at its 60th row: `min_data`
+admits windows with missing returns but does not shorten the first window. The monthly summary
+omits months with no estimates.
 
 ```julia
-insertcols!(df_msf, :a => missing, :bMKT => missing, :bSMB => missing,
-            :bHML => missing)
-for subdf in groupby(df_msf, :permno)
-    X = [ones(nrow(subdf)) subdf.mktrf subdf.smb subdf.hml]
-    β = calculate_rolling_betas(X, subdf.ret_rf; window = 60, min_data = 36)
-    subdf[!, [:a, :bMKT, :bSMB, :bHML]] = β
+cols = [:a, :bMKT, :bSMB, :bHML]
+for c in cols
+    df_msf[!, c] = Vector{Union{Missing, Float64}}(missing, nrow(df_msf))
+end
+for s in groupby(df_msf, :permno)
+    X = [ones(nrow(s)) s.mktrf s.smb s.hml]
+    s[:, cols] = calculate_rolling_betas(X, s.ret_rf; window = 60,
+                                         min_data = 36)
 end
 
 # the cross-section of market betas, month by month
-@p df_msf |> groupby(__, :datem) |>
-    combine(__, :bMKT .=>
-        [(x -> mean(skipmissing(x))) (x -> median(skipmissing(x)))] .=>
-        [:bMKT_mean :bMKT_median])
+beta_by_month = @p df_msf |>
+    dropmissing(__, :bMKT) |>
+    groupby(__, :datem) |>
+    combine(__, :bMKT => mean => :bMKT_mean,
+                :bMKT => median => :bMKT_median, nrow => :n_stocks) |>
+    sort(__, :datem)
 ```
 
 DataPipes (`@p`) and FixedEffectModels (`reg`) are not dependencies of `FinanceRoutines.jl`: add
 them to your own environment to run this code.
 
-Rows of a window are the rows of the data, not calendar months: if a stock has a gap, a 60-row
-window covers more than five years. Fill the gaps first if that matters.
-
-The default `method = :linalg` updates `X'X` and `X'y` as the window moves, which is what makes the
-full panel fast. `method = :lm` refits each window from scratch (pivoted QR); it is slower and kept as
+The default `method = :linalg` updates `X'X` and `X'y` as the window moves, which avoids refitting
+each window. `method = :lm` refits each window from scratch (pivoted QR); it is slower and kept as
 a reference. Windows whose regressors are collinear are `missing` under both.

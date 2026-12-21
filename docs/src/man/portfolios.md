@@ -8,12 +8,14 @@ date, equal- or value-weighted, optionally within groups such as size or industr
 using FinanceRoutines, DataFrames, Dates, PeriodicalDates
 ```
 
-## A small panel
+## Example panel
 
 Four stocks over four months. Returns are decimals; `mktcap` is the market value at the end of each
 month (any unit, only the ratios matter). Stock 10003 has no return in March.
 
 ```@example port
+using FinanceRoutines, DataFrames, Dates, PeriodicalDates
+
 df = DataFrame(
     permno = repeat([10001, 10002, 10003, 10004], inner = 4),
     datem  = repeat(MonthlyDate(2024, 1) .+ Month.(0:3), outer = 4),
@@ -68,7 +70,7 @@ value-weighted portfolios in its second month. When no stock on a date has both 
 a positive weight, `port_ret` is `missing`, never `NaN`.
 
 
-## Groups
+## Returns by portfolio
 
 `groups` takes a column name or a vector of names; the function returns one row per date and group.
 Here the two large stocks and the two small ones:
@@ -96,8 +98,10 @@ run when this site is built.
 
 `import_MSF_v2` returns `mthcap`, CRSP's market cap at the end of the month, and `mthprevcap`, its
 value at the end of the previous month. `mthprevcap` is the start-of-month weight, with no lag to
-compute. [`build_MSF_v2!`](@ref) adds `mthret_adj`, the return with delisting returns included (see
-[CRSP and Compustat](wrds_guide.md)):
+compute. [`build_MSF_v2!`](@ref) adds `mthret_adj`, the return with delisting returns included
+where CRSP reports or the package imputes one (see [CRSP and Compustat](wrds_guide.md)). The
+adjustment can remain incomplete: `mthret_adj_src` marks months with a partial (`:partial`) or
+unavailable (`:unavailable`) delisting return.
 
 ```julia
 using FinanceRoutines, DataFrames, DataFramesMeta, DataPipes, Dates, Statistics
@@ -107,7 +111,7 @@ date_range = (Date("2000-01-01"), Date("2024-12-31"))
 msf = import_MSF_v2(wrds_conn; date_range)
 build_MSF_v2!(msf)
 
-# the CRSP value-weighted market
+# Value-weighted return of the selected CRSP common stocks
 vw = calculate_portfolio_returns(msf, :mthret_adj, :datem;
     weighting = :value, weight_col = :mthprevcap)
 

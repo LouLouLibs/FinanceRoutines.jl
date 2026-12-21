@@ -1,36 +1,55 @@
 # Treasury yield curve (GSW)
 
-Every day since June 1961, Federal Reserve Board staff fit a smooth zero-coupon yield curve to the
-prices of Treasury notes and bonds: the Gürkaynak, Sack and Wright (2007) curve. The Fed publishes
-the six parameters of each day's curve. From them `FinanceRoutines.jl` computes yields, prices and
-returns for any maturity and any date, as columns of a `DataFrame`.
+The Federal Reserve Board publishes daily estimates of the Treasury zero-coupon yield curve of
+Gürkaynak, Sack and Wright (2007), beginning in June 1961. Each estimate consists of the parameters
+of a curve fitted to the prices of Treasury notes and bonds. From these parameters
+`FinanceRoutines.jl` computes yields, prices and returns for any maturity and date, as columns of a
+`DataFrame`.
 
 ```@setup gsw
 using FinanceRoutines, DataFrames, Dates, Statistics, PeriodicalDates
 include(pkgdir(FinanceRoutines, "docs", "figtheme.jl"))
 
+monthyear(d) = Dates.format(d, "u yyyy")
+const GSW_SOURCE = "Source: Federal Reserve Board, Gürkaynak–Sack–Wright " *
+    "yield curve parameters (feds200628.csv)"
+
 function plot_yields(monthend)
     x = decimal_year.(monthend.date)
-    figure("gsw_yields"; alt = "Zero-coupon Treasury yields since 1961", size = (700, 380)) do fig, mode, colors, ink
-        ax = Axis(fig[1, 1]; title = "Zero-coupon Treasury yields, month-end",
-            subtitle = "Percent. Each maturity starts when the Fed publishes it. Recessions shaded.")
+    d0, d1 = monthyear(first(monthend.date)), monthyear(last(monthend.date))
+    cap = "$(GSW_SOURCE). Month-end observations, $(d0) to $(d1). " *
+        "Shaded intervals are NBER recessions."
+    figure("gsw_yields"; alt = "Zero-coupon Treasury yields since 1961",
+           caption = cap, size = (700, 380)) do fig, mode, colors, ink
+        ax = Axis(fig[1, 1]; title = "Zero-coupon Treasury yields",
+            subtitle = "Continuously compounded, percent. Each maturity " *
+                       "begins at its first publication date.")
         shade_recessions!(ax, mode; from = first(x), to = last(x))
         ys = [monthend[!, Symbol("yield_$(k)y")] for k in (1, 5, 10, 30)]
-        for (i, y) in enumerate(ys); lines!(ax, x, y; color = colors[i]); end
-        end_labels!(ax, x, ys, ["1 year", "5 years", "10 years", "30 years"], colors)
-        year_ticks!(ax, first(x), last(x)); xlims!(ax, first(x), last(x) + 6); ylims!(ax, 0, nothing)
+        for (i, y) in enumerate(ys)
+            lines!(ax, x, y; color = colors[i])
+        end
+        end_labels!(ax, x, ys, ["1 year", "5 years", "10 years", "30 years"],
+                    colors)
+        year_ticks!(ax, first(x), last(x))
+        xlims!(ax, first(x), last(x) + 9); ylims!(ax, 0, nothing)
     end
 end
 
 function plot_snapshots(curves)
-    figure("gsw_snapshots"; alt = "Treasury yield curves on five dates", size = (700, 380)) do fig, mode, colors, ink
-        ax = Axis(fig[1, 1]; title = "The shape of the curve",
-            subtitle = "Zero-coupon yields by maturity, percent. 1981 stops at 20 years, the longest maturity published then.",
+    cap = "$(GSW_SOURCE). The September 1981 curve ends at 20 years, " *
+        "the longest maturity published on that date."
+    figure("gsw_snapshots"; alt = "Treasury yield curves on five dates",
+           caption = cap, size = (700, 380)) do fig, mode, colors, ink
+        ax = Axis(fig[1, 1];
+            title = "Treasury zero-coupon yield curves on selected dates",
+            subtitle = "Continuously compounded annual yields, percent.",
             xlabel = "Maturity (years)", xticks = [0, 5, 10, 20, 30])
         for (i, (label, c)) in enumerate(curves)
             lines!(ax, c.maturity, c.yield; color = colors[i])
-            text!(ax, c.maturity[end], c.yield[end]; text = label, color = colors[i],
-                align = (:left, :center), offset = (6, 0), fontsize = 12, font = :bold)
+            text!(ax, c.maturity[end], c.yield[end]; text = label,
+                color = colors[i], align = (:left, :center), offset = (6, 0),
+                fontsize = 12, font = :bold)
         end
         xlims!(ax, 0, 35); ylims!(ax, 0, nothing)
     end
@@ -39,33 +58,59 @@ end
 function plot_growth(r)
     x = decimal_year.(r.date)
     g1, g10 = r.growth_1y, r.growth_10y
-    figure("gsw_growth"; alt = "Growth of one dollar in 1-year and 10-year zero-coupon bonds", size = (700, 380)) do fig, mode, colors, ink
-        ax = Axis(fig[1, 1]; title = "Growth of \$1: 1-year vs 10-year Treasury zeros",
-            subtitle = "Constant maturity, rebalanced monthly, from August 1971. Log scale.",
-            yscale = log10, yticks = [1, 2, 5, 10, 20, 50], ytickformat = v -> "\$" .* tick_number.(v))
+    dollars(v) = "\$" * string(round(v, digits = 1))
+    cap = "$(GSW_SOURCE). Returns computed from the fitted zero-coupon " *
+        "curve, $(monthyear(first(r.date))) to $(monthyear(last(r.date))). " *
+        "Shaded intervals are NBER recessions."
+    figure("gsw_growth";
+           alt = "Growth of one dollar in 1-year and 10-year zero-coupon bonds",
+           caption = cap, size = (700, 380)) do fig, mode, colors, ink
+        ax = Axis(fig[1, 1];
+            title = "Cumulative returns on constant-maturity Treasury " *
+                    "portfolios",
+            subtitle = "Initial investment of \$1 at the end of " *
+                "$(monthyear(first(r.date))). Monthly rebalancing. " *
+                "Logarithmic scale.",
+            yscale = log10, yticks = [1, 2, 5, 10, 20, 50],
+            ytickformat = v -> "\$" .* tick_number.(v))
         shade_recessions!(ax, mode; from = first(x), to = last(x))
-        lines!(ax, x, g1; color = colors[1]); lines!(ax, x, g10; color = colors[2])
-        end_labels!(ax, x, [g1, g10], ["1-year  \$" * string(round(g1[end], digits = 1)),
-            "10-year  \$" * string(round(g10[end], digits = 1))], colors[1:2]; log = true)
-        year_ticks!(ax, first(x), last(x)); xlims!(ax, first(x), last(x) + 9)
+        lines!(ax, x, g1; color = colors[1])
+        lines!(ax, x, g10; color = colors[2])
+        end_labels!(ax, x, [g1, g10],
+            ["1-year  " * dollars(g1[end]), "10-year  " * dollars(g10[end])],
+            colors[1:2]; log = true)
+        year_ticks!(ax, first(x), last(x))
+        xlims!(ax, first(x), last(x) + 9)
     end
 end
 
 function plot_drawdown(r)
     x = decimal_year.(r.date)
     dd = 100 .* r.drawdown_10y
-    figure("gsw_drawdown"; alt = "Drawdowns of the 10-year zero-coupon bond", size = (700, 300)) do fig, mode, colors, ink
-        ax = Axis(fig[1, 1]; title = "Two great bond drawdowns",
-            subtitle = "10-year zero, rebalanced monthly: loss from its previous peak, percent",
+    cap = "$(GSW_SOURCE). Month-end observations, " *
+        "$(monthyear(first(r.date))) to $(monthyear(last(r.date))). " *
+        "Labels mark the two largest drawdowns."
+    figure("gsw_drawdown";
+           alt = "Drawdowns of the 10-year zero-coupon bond portfolio",
+           caption = cap, size = (700, 300)) do fig, mode, colors, ink
+        ax = Axis(fig[1, 1];
+            title = "Drawdowns of the 10-year Treasury portfolio",
+            subtitle = "Percentage decline from the previous peak. " *
+                       "Monthly rebalancing.",
             ytickformat = v -> string.(round.(Int, v)) .* "%")
         band!(ax, x, dd, zeros(length(dd)); color = (colors[1], 0.3))
         lines!(ax, x, dd; color = colors[1], linewidth = 1.5)
         for (a, b, side) in ((1977, 1986, :left), (2019, 2100, :right))
-            idx = findall(t -> a <= t <= b, x); i = idx[argmin(dd[idx])]
-            text!(ax, x[i], dd[i]; text = string(round(dd[i], digits = 1), "%, ", Dates.format(r.date[i], "u yyyy")),
-                align = (side, :top), offset = (side == :left ? 6 : -6, 0), color = ink.text, fontsize = 12)
+            idx = findall(t -> a <= t <= b, x)
+            i = idx[argmin(dd[idx])]
+            label = string(round(dd[i], digits = 1), "%, ",
+                           monthyear(r.date[i]))
+            text!(ax, x[i], dd[i]; text = label, align = (side, :top),
+                offset = (side == :left ? 6 : -6, 0), color = ink.text,
+                fontsize = 12)
         end
-        year_ticks!(ax, first(x), last(x)); xlims!(ax, first(x), last(x) + 1); ylims!(ax, -38, 2)
+        year_ticks!(ax, first(x), last(x))
+        xlims!(ax, first(x), last(x) + 1); ylims!(ax, -38, 2)
     end
 end
 ```
@@ -73,31 +118,36 @@ end
 ## Download the parameters
 
 ```@example gsw
+using FinanceRoutines, DataFrames, Dates, Statistics, PeriodicalDates
+
 published = [:SVENY01, :SVENY05, :SVENY10, :SVENY30]  # the Fed's zero yields
 df = import_gsw_parameters(additional_variables = published)
-last(df, 3)
+last(select(df, :date, :BETA0, :BETA1, :BETA2, :BETA3, :TAU1, :TAU2), 3)
 ```
 
-Each row is a trading day. `BETA0` to `BETA3`, `TAU1` and `TAU2` are the parameters of the
-Nelson-Siegel-Svensson curve. The other columns are any of the Fed's own series you ask for with
-`additional_variables`; here, its published zero yields at 1, 5, 10 and 30 years (`SVENY01`, ...).
+Each row is a business day. `BETA0` to `BETA3`, `TAU1` and `TAU2` are the parameters of the
+Nelson–Siegel–Svensson curve. Before 1980 the Fed estimates the four-parameter Nelson–Siegel form:
+`BETA3` is zero and `TAU2` is missing. Market holidays appear as rows with missing parameters.
+`additional_variables` adds other series from the same file; here, the Fed's zero-coupon yields at
+1, 5, 10 and 30 years (`SVENY01`, ...).
 
-The file is about 17 MB and is updated every business day. To download it once and read it from disk
-afterwards, pass `path`:
+The file is about 17 MB. To read a saved copy, pass `path`:
 
 ```julia
 url = "https://www.federalreserve.gov/data/yield-curve-tables/feds200628.csv"
 download(url, "feds200628.csv")
 
 date_range = (Date("2000-01-01"), Date("2024-12-31"))
-df = import_gsw_parameters(path = "feds200628.csv", date_range = date_range)
+df_local = import_gsw_parameters(path = "feds200628.csv",
+                                 date_range = date_range,
+                                 additional_variables = published)
 ```
 
 
 ## Yields
 
-`gsw_add_yields!` adds one column per maturity, in percent, continuously compounded. Here we keep
-the last trading day of each completed month first:
+`gsw_add_yields!` adds one column per maturity, with continuously compounded yields in percent. The
+example below first keeps the last observation of each completed month:
 
 ```@example gsw
 df.month = MonthlyDate.(df.date)
@@ -108,8 +158,8 @@ gsw_add_yields!(monthend, [1, 5, 10, 30])
 select(monthend, :date, :yield_1y, :yield_5y, :yield_10y, :yield_30y) |> last
 ```
 
-The curve is a formula, so it gives a number for any maturity on any date. The Fed only publishes
-maturities its data could support at the time:
+The fitted curve can be evaluated at any maturity on any date. The Fed publishes each maturity
+only from the following dates:
 
 | Maturity | First published |
 |:---|:---|
@@ -118,8 +168,8 @@ maturities its data could support at the time:
 | 20 years | July 2, 1981 |
 | 30 years | November 25, 1985 |
 
-Before those dates, a computed yield is an extrapolation. To plot only what the Fed publishes, mask
-each maturity with the Fed's own series:
+Before these dates, a computed yield is an extrapolation of the fitted curve. The following code
+sets each computed yield to `missing` on dates for which the Fed does not publish that maturity:
 
 ```@example gsw
 for (k, code) in zip((1, 5, 10, 30), published)
@@ -130,16 +180,17 @@ end
 nothing # hide
 ```
 
-The computed yields match the published ones to rounding (the Fed reports four decimals).
+Where both are available, the computed yields equal the published yields to the four decimals the
+Fed reports.
 
 ```@example gsw
 plot_yields(monthend) # hide
 ```
 
 
-## The curve on one date
+## Yield curves on selected dates
 
-`gsw_curve_snapshot` evaluates one day's curve at the maturities you choose:
+`gsw_curve_snapshot` evaluates the curve of one date at selected maturities:
 
 ```@example gsw
 dates = [Date(1981, 9, 30), Date(2000, 1, 31), Date(2008, 12, 31),
@@ -158,14 +209,16 @@ last(curves)[2] |> c -> c[in.(c.maturity, Ref([1, 2, 5, 10, 30])), :]
 plot_snapshots(curves) # hide
 ```
 
-In September 1981 the curve was high and inverted at the short end. At the end of 2008 and 2020
-short rates were near zero and the curve was steep. On the latest date it is upward sloping again.
+In September 1981 yields exceed 14% at every maturity and decline beyond two years. At the end of
+2008 and of 2020, yields at maturities below one year are below 0.5%.
 
 
 ## Returns
 
-A zero-coupon bond's return between two dates comes from its price change: the bond ages, and the
-curve moves. `gsw_add_returns!` computes it for a constant maturity:
+The return on a zero-coupon bond between two dates reflects the change in its price: the bond
+ages, and the curve moves. `gsw_add_returns!` computes this return for a constant maturity. The
+default is `return_type = :log`; the examples below use simple returns
+(`return_type = :arithmetic`). The column names do not distinguish the two conventions.
 
 ```@example gsw
 r = filter(row -> row.date >= Date(1971, 8, 1), monthend)  # 10y from Aug 1971
@@ -176,17 +229,18 @@ select(r, :date, :ret_1y_monthly, :ret_10y_monthly) |> last
 
 !!! warning "Resample to month-ends first"
     `frequency = :monthly` measures each row's return from the row about one month earlier. On
-    month-end rows that gives month-end to month-end returns. On the daily file it gives a
-    *rolling* one-month return every day: those overlap, and compounding them is wrong.
+    month-end rows this gives month-end to month-end returns. On the daily file it gives a
+    *rolling* one-month return every day; these returns overlap and cannot be compounded.
 
-Compounding the monthly returns gives the value of a strategy that holds a 10-year zero and swaps it
-each month for a new 10-year zero (constant maturity). It is not the same as buying one bond and
-holding it until it matures.
+Compounding the monthly returns gives the value of a portfolio that holds a 10-year zero-coupon
+bond and replaces it each month with a new 10-year bond (constant maturity). This differs from
+holding a single bond to maturity. The index below equals 1 at the end of August 1971, the month
+before the first return:
 
 ```@example gsw
-r = r[2:end, :]                           # the first month has no return
-r.growth_1y = cumprod(1 .+ r.ret_1y_monthly)
-r.growth_10y = cumprod(1 .+ r.ret_10y_monthly)
+growth(ret) = cumprod([1.0; 1 .+ ret[2:end]])  # the first row has no return
+r.growth_1y = growth(r.ret_1y_monthly)
+r.growth_10y = growth(r.ret_10y_monthly)
 r.drawdown_10y = r.growth_10y ./ accumulate(max, r.growth_10y) .- 1
 select(r, :date, :growth_1y, :growth_10y) |> last
 ```
@@ -195,37 +249,42 @@ select(r, :date, :growth_1y, :growth_10y) |> last
 plot_growth(r) # hide
 ```
 
-The 10-year bond earned more, with far larger swings. Its losses from a previous peak show two
-episodes of rising rates, 1979–81 and 2020–23, of similar depth:
+The 10-year portfolio ends at a higher value than the 1-year portfolio and fluctuates more. The
+following figure reports its decline from the previous peak. The two largest drawdowns, in 1979–81
+and 2020–23, have similar depth:
 
 ```@example gsw
 plot_drawdown(r) # hide
 ```
 
-A bond's price falls by roughly its duration times the rise in its yield. A 10-year zero has a
-duration of 10 years, so a 3-point rise in yields costs about 30%. In 2022 yields started from much
-lower levels, so the same loss came from a smaller rise in rates than in 1979–81.
+For a zero-coupon bond with maturity ``T``, a small change ``\Delta y`` in the continuously
+compounded yield produces a proportional price change of approximately ``-T \Delta y``. For a
+10-year bond, a one-percentage-point increase in yield therefore implies a price decline of
+approximately 10%. The drawdowns above also reflect the passage of time and monthly rebalancing.
 
-`gsw_add_excess_returns!` subtracts the return of a short bond (3 months by default):
+`gsw_add_excess_returns!` subtracts a risk-free return: the zero-coupon yield on the date at the
+beginning of the holding period, accrued over that period. The default maturity of this yield is
+three months (`risk_free_maturity = 0.25`). The fitted curve is less reliable at maturities below
+about one year. To use another risk-free rate, subtract it from the output of `gsw_add_returns!`.
 
 ```@example gsw
 gsw_add_excess_returns!(r, 10; risk_free_maturity = 0.25,
                         frequency = :monthly, return_type = :arithmetic)
-mean(skipmissing(r.excess_ret_10y_monthly)) * 12
+round(12 * mean(skipmissing(r.excess_ret_10y_monthly)); digits = 4)
 ```
 
-That is the average annual excess return of the 10-year zero over a 3-month bill, over the sample.
+The result is the annualized arithmetic mean of monthly excess returns, expressed as a decimal.
 
 Each return runs from a lag observation to the row's date. The lag is the earlier row closest to
 one period before: the previous trading day for `:daily` (Monday starts from Friday, holidays are
 skipped), about one month earlier for `:monthly`, about one year earlier for `:annual`. The bond
-ages by the actual time between the two dates. Prices use continuous compounding,
-``P = e^{-y t}``, matching the GSW zero yields.
+ages by the actual time between the two dates (days / 365.25). Prices use continuous compounding,
+``P = e^{-y t}``, consistent with the GSW zero-coupon yields.
 
 
-## One date, one bond
+## Calculations for individual bonds
 
-The functions behind the columns also work on a single set of parameters:
+The functions that compute these columns also accept a single set of parameters:
 
 ```@example gsw
 params = GSWParameters(df[end, :])       # the latest curve
@@ -238,8 +297,8 @@ params = GSWParameters(df[end, :])       # the latest curve
 `gsw_return(maturity, params_today, params_before)` and `gsw_excess_return` give the return
 between two dates; `gsw_yield_curve` and `gsw_price_curve` evaluate several maturities at once.
 
-`GSWParameters` also takes the six numbers directly. When `BETA3` and `TAU2` are missing the curve
-is the three-factor Nelson-Siegel form, which the Fed uses for the early years:
+`GSWParameters` also accepts the six parameters directly. With `BETA3` and `TAU2` missing, the
+curve has the Nelson–Siegel form of the Fed's estimates before 1980:
 
 ```@example gsw
 GSWParameters(5.0, -2.0, 1.5, missing, 2.5, missing)
@@ -267,7 +326,8 @@ Before v0.7 these functions were called `add_yields!`, `add_prices!`, `add_retur
 The parameters come from the Federal Reserve Board,
 [feds200628.csv](https://www.federalreserve.gov/data/yield-curve-tables/feds200628.csv), described
 on the Fed's [nominal yield curve page](https://www.federalreserve.gov/data/nominal-yield-curve.htm).
-Past values can be revised when the Fed re-estimates the curve.
+The Fed may revise past values when it re-estimates the curve; record the download date and keep
+the file used for a paper.
 
 - Gürkaynak, R. S., B. Sack and J. H. Wright (2007). "The U.S. Treasury yield curve: 1961 to the
   present." *Journal of Monetary Economics* 54(8), 2291–2304.

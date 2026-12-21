@@ -6,9 +6,10 @@ turn the result into a `DataFrame`. This page collects examples; open an
 [issue](https://github.com/LouLouLibs/FinanceRoutines.jl/issues) to add one. The code needs a WRDS
 account and is not run when this site is built.
 
-The examples start from this preamble. [DataPipes.jl](https://github.com/JuliaAPlavin/DataPipes.jl)
-and [BazerData.jl](https://github.com/LouLouLibs/BazerData.jl) (for `tabulate`) are not dependencies
-of the package: add them to your own environment.
+The examples start from this preamble. They use [DataPipes.jl](https://github.com/JuliaAPlavin/DataPipes.jl)
+and [BazerData.jl](https://github.com/LouLouLibs/BazerData.jl) (for `tabulate`). DataPipes.jl is not
+a dependency of the package, and BazerData.jl is one but is not re-exported: add both to the active
+Julia environment.
 
 ```julia
 using FinanceRoutines
@@ -19,7 +20,7 @@ using BazerData
 wrds_conn = open_wrds_pg();
 ```
 
-## What is in a table
+## Table and column metadata
 
 The `information_schema` lists the columns of every table:
 
@@ -30,7 +31,7 @@ postgre_query_columns = """
     WHERE table_schema = 'crsp'
       AND table_name   = 'stksecurityinfohist';
 """
-msenames_columns = @p LibPQ.execute(wrds_conn, postgre_query_columns) |>
+secinfo_columns = @p LibPQ.execute(wrds_conn, postgre_query_columns) |>
     DataFrame |> __.column_name |> sort
 ```
 

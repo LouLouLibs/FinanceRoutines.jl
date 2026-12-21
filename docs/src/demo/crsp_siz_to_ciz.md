@@ -52,7 +52,8 @@ stock_info_hist = read_crsp(wrds_conn, "SELECT * FROM crsp.stksecurityinfohist")
 CRSP's tables and their WRDS versions (`msf_v2` and `dsf_v2` add security information to
 `stkmthsecuritydata` and `stkdlysecuritydata`; compare their columns below):
 
-| Old File Format: MSF 1.0 or **SIZ** | New File Format: MSF 2.0 **CIZ** | **WRDS**         |
+| SIZ (CRSP 1.0)                      | CIZ (CRSP 2.0)                   | WRDS             |
+|:------------------------------------|:---------------------------------|:-----------------|
 | `DSF`                               | `stkDlySecurityData`             | `DSF_V2`         |
 | `MSF`                               | `stkMthSecurityData`             | `MSF_V2`         |
 | `StockNames`                        | `stkSecurityInfoHist`            | `StockNames_V2`  |
@@ -108,25 +109,47 @@ end
 
 ## Standard filters
 
-### Share codes
-It is standard to impose in the legacy file that the share codes is either `10` or `11`. 
-For transparency, CRSP replaced the variable `SHRCD` with multiple flags that convey the information more clearly. 
+The legacy monthly stock file is usually restricted to share codes (`shrcd`) 10 and 11 and exchange
+codes (`exchcd`) 1, 2 and 3; `import_MSF` applies these restrictions. The default CIZ imports
+(`import_MSF_v2` and `import_DSF_v2` with `common_stock_only = true`) apply the following
+restrictions:
 
-First we are going to want to see the mapping in the metadata mapping table:
+| Variable | Accepted values |
+|:---|:---|
+| `sharetype` | `NS` |
+| `securitytype` | `EQTY` |
+| `securitysubtype` | `COM` |
+| `usincflg` | `Y` |
+| `issuertype` | `ACOR`, `CORP` |
+| `primaryexch` | `N`, `A`, `Q` |
+| `conditionaltype` | `RW` |
+| `tradingstatusflg` | `A` |
+
+The first five variables replace the share code. `primaryexch` replaces the exchange code, and
+`conditionaltype` and `tradingstatusflg` exclude halted and suspended trading, which the legacy
+exchange codes -2 and -1 recorded. These restrictions define the package's CIZ sample. The code
+below inspects the CRSP tables behind them.
+
+### Share codes
+
+In the legacy share code, the first digit `1` denotes ordinary common shares; the second digit,
+`0` or `1`, denotes securities that "have not been further defined" or "need not be further
+defined". CRSP's mapping table splits the share code into five flags: `ShareType`, `SecurityType`,
+`SecuritySubType`, `USIncFlg` and `IssuerType`.
+
 ```julia
 @rsubset(siz_to_ciz, :sizitemname == "SHRCD")
-# see how the split is down precisely
 unique(@rsubset(siz_to_ciz, :sizitemname == "SHRCD"), :cizitemname)
 ```
-We have five different flags that correspond to the legacy share codes. 
-How to map specifically the share code: recall that the first digit `1` translates to "ordinary common shares" and the second digit `0` or `1` translates to securities which "have not been further defined" or "need not be further defined" respectively.
 
-The new flags are `ShareType`, `SecurityType`, `SecuritySubType`, `USIncFlg`, and `IssuerType`.
-We can look at `ShareType` in the `metaFlagInfo` table:
+The values of `ShareType`, from the `metaFlagInfo` table:
+
 ```julia
 @rsubset(flag_info, contains(:flagtypedesc, r"share.*type"i))
 ```
-We can view how they map 
+
+Cross-tabulation of the legacy share codes 10 and 11 with the five flags:
+
 ```julia
 flags = [:sharetype, :securitytype, :securitysubtype, :usincflg, :issuertype]
 @p outerjoin(
@@ -137,7 +160,14 @@ flags = [:sharetype, :securitytype, :securitysubtype, :usincflg, :issuertype]
     groupby(__, [:shrcd; flags]) |>
     combine(__, nrow)
 ```
-The mapping at this point is less than obvious, so we gather some more information on the meaning of the relevant flags:
+
+The comparisons in this section join the two tables on `permno` alone, so they can pair a share
+code and a flag combination from different periods of the same security (see
+[Custom WRDS queries](wrds_advanced.md)); part of the discrepancies they show may come from the
+join rather than from the classifications.
+
+The values of each flag:
+
 ```julia
 import Unicode
 casefold(s) = Unicode.normalize(s, casefold=true)
@@ -156,7 +186,8 @@ get_info_flag("USIncFlg") |> see
 get_info_flag("IssuerType") |> see
 ```
 
-To which it appears more clear that the proper mapping will be
+The same cross-tabulation, restricted to the flag values of common shares:
+
 ```julia
 stock_info_hist_subset = @rsubset(stock_info_hist,
     :sharetype ∈ ["NS", "N/A"], :securitytype == "EQTY",
@@ -168,17 +199,17 @@ stock_info_hist_subset = @rsubset(stock_info_hist,
     groupby(__, [:shrcd; flags]) |>
     combine(__, nrow)
 ```
-There still seems to be some discrepancy in the mapping.
-If we do not want to worry, we simply use the [CRSP cross reference guide](https://www.crsp.org/wp-content/uploads/guides/CRSP_Cross_Reference_Guide_1.0_to_2.0.pdf) which leads us to this [mapping table](https://www.crsp.org/wp-content/uploads/ShareCode.html).
 
-`import_MSF_v2(...; common_stock_only = true)`, the default, is stricter than the filter above: it
-keeps `sharetype == "NS"` only, and adds the exchange and trading-status conditions of the next
-section.
+CRSP's [cross reference guide](https://www.crsp.org/wp-content/uploads/guides/CRSP_Cross_Reference_Guide_1.0_to_2.0.pdf)
+and its [share code mapping table](https://www.crsp.org/wp-content/uploads/ShareCode.html) give
+the correspondence. The package's default filter is stricter than the one above: it keeps
+`sharetype == "NS"` only, and adds the exchange and trading-status conditions.
 
 ### Exchanges
-The legacy filters set the exchange code variable to `1`, `2`, or `3` (respectively for NYSE, ASE, or Nasdaq).
-There is almost a direct mapping for exchange filters, though it also relies on two flag variables `conditionaltype` and `TradingStatusFlg` to account for halted or suspended trading (which were previously `-1` and `-2`).
-Thus new version of the filter would read:
+
+The legacy filter keeps exchange codes 1, 2 and 3 (NYSE, AMEX and Nasdaq). In CIZ, the primary
+exchange `primaryexch` takes the values `N`, `A` and `Q`:
+
 ```julia
 stock_info_hist_subset = @rsubset(stock_info_hist,
     :primaryexch ∈ ["N", "A", "Q"])
@@ -187,7 +218,8 @@ stock_info_hist_subset = @rsubset(stock_info_hist,
     unique(__, [:exchcd, :primaryexch])
 ```
 
-To remove halted trading we can filter the additional flags:
+Halted and suspended trading are excluded with `conditionaltype` and `tradingstatusflg`:
+
 ```julia
 stock_info_hist_subset = @rsubset(stock_info_hist,
     :primaryexch ∈ ["N", "A", "Q"], :conditionaltype == "RW",
@@ -198,8 +230,8 @@ get_info_flag("TradingStatusFlg") |> see
 
 ## Delisting returns
 
-This is the part of the migration most likely to change your results silently, because the two
-formats store, name, and *define* the delisting return differently.
+The two formats store, name and *define* the delisting return differently. Code ported from SIZ
+to CIZ by renaming columns can therefore change results without an error.
 
 | | SIZ (CRSP 1.0) | CIZ (CRSP 2.0) |
 |:---|:---|:---|
@@ -223,11 +255,13 @@ as zero. Monthly `dlret` can itself be a partial-month trading return. To check 
 this case, request `variables=["dlstdt", "dlpdt", "dlamt"]` and inspect nonzero
 `dlamt` with `dlpdt <= dlstdt`. See the [CRSP data descriptions, p. 32](https://wrds-www.wharton.upenn.edu/documents/396/CRSP_US_Stock_Indices_Data_Descriptions.pdf#page=32).
 
-On 2000-2001, compounded SIZ returns reproduce the CIZ `mthret_adj` on 188 of 212
-delisting months, against 6 for replacing `ret` with `dlret` (the convention `build_MSF!` used
-before v0.6).
+On 2000-2001 (validated in December 2026), compounded SIZ returns reproduce the CIZ `mthret_adj`
+on 188 of 212 delisting months, against 6 for replacing `ret` with `dlret` (the convention
+`build_MSF!` used before v0.6).
 
 ### Worked example: Lehman Brothers, September 2008
+
+Values as presented in a WRDS webinar on the CIZ format; the delisting date is 2008-09-17.
 
 | | source | value |
 |:---|:---|---:|
@@ -239,8 +273,9 @@ before v0.6).
 With `ret` missing, the package uses SIZ monthly `dlret` alone. In this example it
 agrees with CIZ `mthret`. A missing monthly return does not establish whether the stock traded.
 The SIZ *daily* `dlret` is the event return, which is what CIZ `delret` corresponds to. Across all
-matched months, SIZ `msedelist.dlret` matches CIZ `mthret` 85.5% (`A`) and 94.0% (`P`) of the time,
-but matches CIZ `stkdelists.delret` only 25.4% of the time. They are different quantities.
+delisting months matched between the two formats (WRDS data retrieved in August 2026), SIZ
+`msedelist.dlret` equals CIZ `mthret` in 85.5% of 17,666 `A` months and 94.0% of 7,362 `P` months,
+but equals CIZ `stkdelists.delret` in only 25.4% of 25,736 months. They are different quantities.
 
 ### Matching the legacy results
 
@@ -270,13 +305,16 @@ Use only what CRSP reports, with no imputation:
 build_MSF_v2!(df_ciz; missing_delisting_return = nothing)
 ```
 
-Or substitute a different value from the literature:
+The default, -0.30, follows Shumway, T. (1997), "The Delisting Bias in CRSP Data," *Journal of
+Finance* 52(1), 327–340. Another value can be substituted, for example -0.55, the estimate of
+Shumway, T. and V. A. Warther (1999), "The Delisting Bias in CRSP's Nasdaq Data and Its
+Implications for the Size Effect," *Journal of Finance* 54(6), 2361–2379, for Nasdaq stocks:
 
 ```julia
 build_MSF_v2!(df_ciz; missing_delisting_return = -0.55)
 ```
 
-Audit where the two versions disagree:
+Differences between the two versions, by treatment of the delisting return:
 
 ```julia
 using Statistics
@@ -293,10 +331,10 @@ combine(groupby(cmp, :mthret_adj_src),
 
 The two versions are **not** expected to agree exactly even outside delisting months. CIZ compounds
 daily returns with dividends reinvested at the ex-date, while SIZ uses a month-to-month holding
-period with month-end reinvestment. CRSP's own comparison over 1926-2024 puts the median absolute
-difference at 0.00% across 5.15 million observations, and exactly 0.00% on non-distribution months
+period with month-end reinvestment. CRSP's comparison over 1926-2024, presented in a WRDS webinar
+on the CIZ format, puts the median absolute difference at 0.00% across 5.15 million observations, and exactly 0.00% on non-distribution months
 without trading gaps, but a 25.92% mean on the 3,648 months flagged `mthretflg == "GP"`. Small
-differences are CRSP's, not the package's.
+differences arise from CRSP's methodology, not from the package.
 
 ### Performance-related delistings in CIZ terms
 
@@ -311,7 +349,8 @@ delactiontype == "GDR" && delreasontype ∈
 
 This must be matched as a pair. `GDR/UNAV` is `dlstcd` 500 and is performance-related, but
 `MER/UNAV` (14,496 mergers), `GLI/UNAV` (2,682 liquidations) and `GEX/UNAV` (1,067 exchange moves)
-are not. Matching on the reason alone would misclassify 18,245 events.
+are not. Matching on the reason alone would misclassify 18,245 events (event counts in
+`crsp.stkdelists`, WRDS data retrieved in August 2026).
 
 The correspondence was derived by joining `crsp.stkdelists` to the legacy `crsp.msedelist` on
 `(permno, dlstdt)`: every `dlstcd` maps to a `(delactiontype, delreasontype)` pair with 0% or 100%

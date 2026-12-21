@@ -1,7 +1,7 @@
 # Public API
 
-Every exported function, grouped as in the guides. Each section links to the guide that shows the
-functions on real data.
+The reference lists exported functions and types by subject. Each section links to the
+corresponding guide.
 
 ## Fama-French factors
 

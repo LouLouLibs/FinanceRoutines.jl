@@ -73,14 +73,20 @@ fails, check the Duo prompt and your credentials before trying again.
 
 ## Conventions
 
-**Dates.** Every table has one date column, named by its frequency:
+**Dates.** The package uses the following date columns. WRDS imports also retain
+source-specific date columns.
 
-| Column | Type | Used for |
+| Column | Type | Interpretation |
 |:---|:---|:---|
-| `date` | `Date` | daily data (CRSP daily, daily factors, GSW) |
-| `datem` | `MonthlyDate` | monthly data (CRSP monthly, monthly factors) |
-| `dateq` | `QuarterlyDate` | quarterly Z.1 series |
-| `datey` | `Int` | annual factors, annual Z.1 series, Compustat fiscal years |
+| `date` | `Date` | daily factors, Treasury yield curve, legacy CRSP files (SIZ) |
+| `mthcaldt`, `dlycaldt` | `Date` | CRSP CIZ monthly and daily observation dates |
+| `datem` | `MonthlyDate` | calendar month: CRSP monthly files, monthly factors |
+| `dateq` | `QuarterlyDate` | calendar quarter: quarterly Z.1 series |
+| `datey` | `Int` | calendar year: annual factors, annual Z.1 series, `build_Funda!` |
+| `datadate` | `Date` | Compustat fiscal period end |
+
+`build_Funda!` sets `datey = year(datadate)` and keeps the last observation for each `gvkey` and
+`datey`. Use `fyear` for Compustat's fiscal-year designation.
 
 `MonthlyDate` and `QuarterlyDate` come from [PeriodicalDates.jl](https://github.com/matthieugomez/PeriodicalDates.jl).
 They let you join monthly data from different sources without worrying about the day of the month.
@@ -95,12 +101,17 @@ millions of dollars (each series' unit is in `z1_metadata`).
 **Missing values** are `missing`. The sources' own markers (`-99.99` in French's files, `-999.99` in
 the Fed's, `ND` in Z.1) are converted when the file is read.
 
-**Progress messages.** WRDS imports and build functions take `logging_level = :none`, `:info` or
-`:debug`.
+**Progress messages.** `import_MSF_v2`, `import_DSF`, `import_DSF_v2` and the build functions
+accept `logging_level = :none`, `:info` or `:debug`.
 
 **Working offline.** The public downloads can read a copy on disk instead: `path = "..."` for
-`import_FF3`, `import_FF5`, `import_FF_momentum` and `import_gsw_parameters`; a file path or
-`dir = "..."` for `z1_release`.
+`import_FF3`, `import_FF5`, `import_FF_momentum` and `import_gsw_parameters`. For the Z.1
+Financial Accounts, pass the path of a saved zip file to `z1_release`; `dir = "..."` keeps a copy
+of a downloaded release (see [Z.1 Financial Accounts](z1.md)).
+
+**Packages used in the examples.** The guides load packages such as `DataFrames`, `Dates` and
+`PeriodicalDates` directly. Add every package an example loads with `using` to the active
+environment, including packages that `FinanceRoutines.jl` itself depends on.
 
 
 ## Citing the data
@@ -114,6 +125,10 @@ Cite the data you use, not only this package:
   curve: 1961 to the present," *Journal of Monetary Economics* 54(8).
 - Financial Accounts: Board of Governors of the Federal Reserve System, *Financial Accounts of the
   United States*, release Z.1, with the release date you used.
+
+For replication, record the data provider, file or table name, retrieval or release date, sample
+period, and any filters or adjustments applied. Retain the source files when the provider revises
+historical observations.
 
 
 ## Other resources

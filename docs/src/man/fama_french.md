@@ -1,47 +1,70 @@
 # Fama-French factors
 
 Kenneth French's [Data Library](https://mba.tuck.dartmouth.edu/pages/faculty/ken.french/data_library.html)
-publishes the returns of the factors that most asset pricing work uses: the market, size (SMB),
-value (HML), profitability (RMW), investment (CMA) and momentum. `FinanceRoutines.jl` downloads
-them and returns a `DataFrame` with a date column you can join on.
+publishes US factor returns at daily, monthly and annual frequencies. `FinanceRoutines.jl` downloads
+the market, size (SMB), value (HML), profitability (RMW), investment (CMA) and momentum factors and
+returns a `DataFrame` with a date column for joins.
 
 ```@setup ff
 using FinanceRoutines, DataFrames, Dates, Statistics, PeriodicalDates
 include(pkgdir(FinanceRoutines, "docs", "figtheme.jl"))
 
 month_x(d) = year(d) + (month(d) - 0.5) / 12
+monthyear(d) = Dates.format(Date(year(d), month(d)), "u yyyy")
+const FF_COLS = [:mktrf, :hml, :mom, :smb]
+const FF_LABELS = ["Market", "Value (HML)", "Momentum", "Size (SMB)"]
 
-function plot_cumulative(f)
-    x = month_x.(f.datem)
-    cols = [:mktrf, :hml, :mom, :smb]
-    labels = ["Market", "Value (HML)", "Momentum", "Size (SMB)"]
-    cum = [f[!, Symbol(c, :_index)] for c in cols]
-    figure("ff_cumulative"; alt = "Cumulative Fama-French factor returns since 1927", size = (700, 400)) do fig, mode, colors, ink
-        ax = Axis(fig[1, 1]; title = "Cumulative factor returns, January 1927 = 1",
-            subtitle = "Market is the excess return over T-bills; the others are long-short portfolios. Log scale.",
-            yscale = log10, yticks = [0.5, 1, 10, 100, 1000], ytickformat = v -> tick_number.(v))
+function plot_cumulative(idx)
+    x = month_x.(idx.datem)
+    cum = [idx[!, c] for c in FF_COLS]
+    cap = "Source: Kenneth French's Data Library, monthly returns, " *
+        "$(monthyear(idx.datem[2])) to $(monthyear(last(idx.datem))). " *
+        "Market is the excess return over the one-month Treasury bill rate. " *
+        "Shaded intervals are NBER recessions."
+    figure("ff_cumulative";
+           alt = "Cumulative Fama–French factor returns since 1927",
+           caption = cap, size = (700, 400)) do fig, mode, colors, ink
+        ax = Axis(fig[1, 1]; title = "Cumulative US factor return indices",
+            subtitle = "December 1926 = 1. Logarithmic scale.",
+            yscale = log10, yticks = [0.5, 1, 10, 100, 1000],
+            ytickformat = v -> tick_number.(v))
         shade_recessions!(ax, mode; from = first(x), to = last(x))
         hlines!(ax, [1.0]; color = ink.muted, linewidth = 0.8)
-        for i in 1:4; lines!(ax, x, cum[i]; color = colors[i]); end
-        end_labels!(ax, x, cum, labels, colors[1:4]; log = true)
-        year_ticks!(ax, first(x), last(x); step = 20); xlims!(ax, first(x), last(x) + 14)
+        for i in 1:4
+            lines!(ax, x, cum[i]; color = colors[i])
+        end
+        end_labels!(ax, x, cum, FF_LABELS, colors[1:4]; log = true)
+        year_ticks!(ax, first(x), last(x); step = 20)
+        xlims!(ax, first(x), last(x) + 14)
     end
 end
 
-function plot_premiums(f)
+function plot_premiums(f, window)
     x = month_x.(f.datem)
-    cols = [:mktrf, :hml, :mom, :smb]
-    labels = ["Market", "Value (HML)", "Momentum", "Size (SMB)"]
-    figure("ff_premium"; alt = "Rolling 10-year average factor premiums, one panel per factor", size = (700, 460)) do fig, mode, colors, ink
-        Label(fig[0, 1:2], "Average return over the previous 10 years, percent a year";
-            halign = :left, color = ink.muted, fontsize = 12)
-        for (i, c) in enumerate(cols)
-            ax = Axis(fig[(i - 1) ÷ 2 + 1, (i - 1) % 2 + 1]; title = labels[i], titlecolor = colors[i],
-                titlesize = 13, ytickformat = v -> string.(round.(Int, v)) .* "%", yticks = -5:5:15)
+    first_full = f.datem[window]
+    cap = "Source: Kenneth French's Data Library. Each point is 12 times the " *
+        "mean monthly return over the $(window) months ending in that month, " *
+        "$(monthyear(first_full)) to $(monthyear(last(f.datem)))."
+    figure("ff_premium";
+           alt = "Rolling 10-year mean factor returns, one panel per factor",
+           caption = cap, size = (700, 480)) do fig, mode, colors, ink
+        Label(fig[1, 1:2], "Rolling factor premiums"; halign = :left,
+              font = :bold, fontsize = 15, color = ink.text)
+        Label(fig[2, 1:2], "Annualized arithmetic mean of monthly returns " *
+              "over $(window) months, percent."; halign = :left,
+              color = ink.muted, fontsize = 12)
+        for (i, c) in enumerate(FF_COLS)
+            ax = Axis(fig[(i - 1) ÷ 2 + 3, (i - 1) % 2 + 1];
+                title = FF_LABELS[i], titlecolor = colors[i], titlesize = 13,
+                ytickformat = v -> string.(round.(Int, v)) .* "%",
+                yticks = -5:5:15)
             hlines!(ax, [0.0]; color = ink.muted, linewidth = 0.8)
-            lines!(ax, x, f[!, Symbol(c, :_premium)]; color = colors[i], linewidth = 1.5)
-            year_ticks!(ax, 1937, last(x); step = 20); xlims!(ax, 1936, last(x) + 1); ylims!(ax, -9, 19)
+            lines!(ax, x, f[!, Symbol(c, :_premium)]; color = colors[i],
+                   linewidth = 1.5)
+            year_ticks!(ax, 1937, last(x); step = 20)
+            xlims!(ax, 1936, last(x) + 1); ylims!(ax, -9, 19)
         end
+        rowgap!(fig.layout, 1, 2)
     end
 end
 ```
@@ -49,13 +72,15 @@ end
 ## Download
 
 ```@example ff
+using FinanceRoutines, DataFrames, Statistics, PeriodicalDates
+
 ff3 = import_FF3()          # market, size, value, risk-free rate; monthly
 last(ff3, 3)
 ```
 
 Returns are in **percent**, as French publishes them: `0.53` is 0.53%. `mktrf` is the market return
-over the one-month T-bill rate `rf`. CRSP returns are decimals, so divide the factors by 100 before
-combining them with stock returns.
+in excess of the one-month Treasury bill rate `rf`. CRSP returns are decimals, so divide the factors
+by 100 before combining them with stock returns.
 
 | Function | Columns |
 |:---|:---|
@@ -74,7 +99,7 @@ first(ff5, 3)
 Monthly data start in July 1926 for the three factors, January 1927 for momentum and July 1963 for
 the five-factor model. French's missing-value markers (`-99.99`, `-999`) become `missing`.
 
-To keep a copy and work offline, download the zip from the Data Library and pass `path`:
+To keep a copy and work offline, download the zip file from the Data Library and pass `path`:
 
 ```julia
 ff3 = import_FF3(path = "F-F_Research_Data_Factors_CSV.zip")
@@ -82,14 +107,14 @@ ff3 = import_FF3(path = "F-F_Research_Data_Factors_CSV.zip")
 
 !!! note "The factors are revised"
     French rebuilds the factors as CRSP and Compustat update their data, and moved to CRSP's new CIZ
-    files in January 2025. The history can change between two downloads, so keep the file you used
-    for a paper.
+    files in January 2025. The history can change between two downloads, so record the download
+    date and keep the file used for a paper.
 
 
 ## Join factors on dates
 
-The monthly date is a `MonthlyDate`, so factors from different files, and CRSP's monthly stock file,
-join without matching days of the month:
+The monthly date is a `MonthlyDate`, so factors from different files, and the CRSP monthly stock
+file, join without matching days of the month:
 
 ```@example ff
 mom = import_FF_momentum()
@@ -99,27 +124,29 @@ sort!(f, :datem)
 first(f, 3)
 ```
 
-## A century of factor returns
+## Cumulative and rolling factor returns
 
-Compounding a factor's monthly returns gives an index of its cumulative performance:
+Compounding a factor's monthly returns gives an index of its cumulative performance. The index
+below equals 1 in December 1926, before the first return:
 
 ```@example ff
+idx = DataFrame(datem = [MonthlyDate(1926, 12); f.datem])
 for c in (:mktrf, :smb, :hml, :mom)
-    f[!, Symbol(c, :_index)] = cumprod(1 .+ f[!, c] ./ 100)
+    idx[!, c] = cumprod([1.0; 1 .+ f[!, c] ./ 100])
 end
-select(f, :datem, r"_index") |> last
+last(idx, 3)
 ```
 
 ```@example ff
-plot_cumulative(f) # hide
+plot_cumulative(idx) # hide
 ```
 
-These are not the value of a dollar invested. The market index compounds the excess return over
-T-bills. SMB, HML and momentum are long-short portfolios: each month they hold small, value or
-recent-winner stocks against the opposite group, with no net investment.
+These indices are not the value of a dollar invested. The market index compounds the excess return
+over Treasury bills. SMB, HML and momentum are long-short portfolios: each month they hold small,
+value or recent-winner stocks against the opposite group, with no net investment.
 
-A factor's premium is its average return. Over ten-year windows it moves a lot: value earned nothing
-for most of the decade after 2007, and momentum crashed when the market rebounded in 2009.
+The following figure reports the annualized arithmetic mean of each factor's monthly returns over
+the preceding 120 months. The estimates vary substantially across periods.
 
 ```@example ff
 window = 120                              # months
@@ -132,7 +159,7 @@ select(f, :datem, r"_premium") |> last
 ```
 
 ```@example ff
-plot_premiums(f) # hide
+plot_premiums(f, window) # hide
 ```
 
 ## Source and citation

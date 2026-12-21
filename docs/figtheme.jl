@@ -4,14 +4,14 @@
 # and returns the markup that shows the one matching the reader's theme (CSS in
 # docs/src/.vitepress/theme/style.css).
 #
-# Colors: the validated categorical palette of the dataviz guidelines, stepped separately for the
-# light (#ffffff) and dark (#1b1b1f) VitePress surfaces. Light-mode slots 2-5 are below 3:1
-# contrast, so lines carry direct labels.
+# Colors: a categorical palette checked for color-vision deficiency, stepped separately for the
+# light (#ffffff) and dark (#1b1b1f) VitePress surfaces. Every light-mode color has at least 3:1
+# contrast on white (5:1 or more for the first four); lines still carry direct labels.
 
 using CairoMakie, Dates
 
 const FIG_SERIES = (
-    light = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17"],
+    light = ["#205fa7", "#b44414", "#007559", "#906000", "#ab3973", "#514b98"],
     dark  = ["#338ced", "#e76624", "#00a888", "#d28e05", "#e24d8b", "#0aac23"],
 )
 const FIG_INK = (
@@ -82,10 +82,16 @@ function end_labels!(ax, x, ys, labels, colors; gap = 0.045, log = false)
         i, j = order[k], order[k-1]
         pos[i] = max(pos[i], pos[j] + step)
     end
+    # a label moved away from the end of its line gets a short leader line back to it
+    dx = 0.012 * (maximum(x) - minimum(x))
     for i in eachindex(ys)
+        y_end = log ? 10^ends[i][2] : ends[i][2]
         y = log ? 10^pos[i] : pos[i]
-        text!(ax, ends[i][1], y; text = labels[i], color = colors[i], align = (:left, :center),
-            offset = (6, 0), fontsize = 12, font = :bold)
+        moved = abs(pos[i] - ends[i][2]) > step / 4
+        moved && lines!(ax, [ends[i][1], ends[i][1] + dx], [y_end, y];
+                        color = colors[i], linewidth = 0.8)
+        text!(ax, ends[i][1] + dx, y; text = labels[i], color = colors[i],
+            align = (:left, :center), offset = (3, 0), fontsize = 12, font = :bold)
     end
 end
 

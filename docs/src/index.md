@@ -1,20 +1,22 @@
 # FinanceRoutines.jl
 
-`FinanceRoutines.jl` is a Julia package that downloads and organizes data used in empirical finance
-research. Each import returns a `DataFrame` with documented columns, units and dates (`Date`,
-`MonthlyDate` or `QuarterlyDate`), and `missing` for missing values.
+`FinanceRoutines.jl` provides Julia functions for importing financial data and computing returns,
+factor exposures and bond yields. Each import returns a `DataFrame` with documented columns and
+units, dates as `Date`, `MonthlyDate`, `QuarterlyDate` or an `Int` year, and `missing` for missing
+values. The data guides describe the available series, date conventions, units and access
+requirements.
 
 ## Data
 
 | Data | Provider | Access | Guide |
 |:---|:---|:---|:---|
-| CRSP monthly and daily stock files, CIZ and legacy SIZ formats | CRSP, through WRDS | subscription | [CRSP and Compustat](man/wrds_guide.md) |
-| Compustat annual fundamentals, CRSP-Compustat link | S&P Global, through WRDS | subscription | [CRSP and Compustat](man/wrds_guide.md) |
-| Fama-French three and five factors, momentum | Kenneth French's Data Library | public | [Fama-French factors](man/fama_french.md) |
+| Fama–French three and five factors, momentum | Kenneth French's Data Library | public | [Fama-French factors](man/fama_french.md) |
 | Zero-coupon Treasury yield curve (Gürkaynak, Sack and Wright, 2007) | Federal Reserve Board | public | [Treasury yield curve](man/yield_curve_gsw.md) |
 | Financial Accounts of the United States (Z.1) | Federal Reserve Board | public | [Financial Accounts](man/z1.md) |
+| CRSP monthly and daily stock files, CIZ and legacy SIZ formats | CRSP, through WRDS | subscription | [CRSP and Compustat](man/wrds_guide.md) |
+| Compustat annual fundamentals, CRSP–Compustat link | S&P Global, through WRDS | subscription | [CRSP and Compustat](man/wrds_guide.md) |
 
-## Tools
+## Analytics
 
 - [Rolling betas](demo/beta.md): rolling-window regressions
 - [Portfolio returns](man/portfolios.md): equal- and value-weighted, by group
@@ -31,7 +33,6 @@ ff = import_FF3()                          # Fama-French factors, monthly
 gsw = import_gsw_parameters()              # Treasury curve parameters, daily
 gsw_add_yields!(gsw, [1, 10])              # adds yield_1y and yield_10y
 z1 = import_Z1(:household_balance_sheet)   # Financial Accounts, quarterly
-msf = with_wrds_connection(import_MSF_v2)  # CRSP monthly stocks (WRDS account)
 ```
 
 ## Install
@@ -44,11 +45,7 @@ pkg> registry add https://github.com/LouLouLibs/loulouJL
 pkg> add FinanceRoutines
 ```
 
-See [Getting started](man/getting_started.md) for WRDS credentials and the conventions used
-throughout.
+See [Getting started](man/getting_started.md) for WRDS authentication, data conventions and
+citation guidance.
 
-## Citation
-
-Cite the original data sources; the references are in
-[Getting started](man/getting_started.md#Citing-the-data) and at the end of each guide. Report bugs on
-[GitHub](https://github.com/LouLouLibs/FinanceRoutines.jl/issues).
+Report bugs on [GitHub](https://github.com/LouLouLibs/FinanceRoutines.jl/issues).

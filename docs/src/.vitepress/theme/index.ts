@@ -54,12 +54,18 @@ function outlineLinks(): HTMLAnchorElement[] {
 function markCurrentSection(): void {
   const links = outlineLinks()
   if (!links.length) return
-  let current = links[0].hash
+  // no section is marked until the reader reaches the first heading
+  let current = ''
   for (const a of links) {
     const target = document.getElementById(decodeURIComponent(a.hash.slice(1)))
     if (target && target.getBoundingClientRect().top < 120) current = a.hash
   }
-  for (const a of links) a.classList.toggle('active', a.hash === current)
+  for (const a of links) {
+    const on = a.hash === current
+    a.classList.toggle('active', on)
+    if (on) a.setAttribute('aria-current', 'location')
+    else a.removeAttribute('aria-current')
+  }
 }
 
 function buildOutline(): void {

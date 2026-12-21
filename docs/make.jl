@@ -18,7 +18,6 @@ makedocs(;
     modules = [FinanceRoutines],
     authors = "Erik Loualiche",
     pages = [
-        "Home" => "index.md",
         "Getting started" => "man/getting_started.md",
         "Public data" => [
             "Fama-French factors" => "man/fama_french.md",

@@ -29,10 +29,10 @@
 | [Financial Accounts](#financial-accounts-z1) of the United States (Z.1) | `z1_release`, `import_Z1`, `z1_search` | public |
 | [Analytics](#analytics) | `calculate_rolling_betas`, `calculate_portfolio_returns`, `event_study`, `diagnose`, `bond_yield` | |
 
-Every import returns a `DataFrame` with documented columns, dates as `Date`, `MonthlyDate` or
-`QuarterlyDate`, and `missing` for missing values. The public sources also read a file you downloaded
-before (`path=` for Fama-French and the yield curve, the zip's path for Z.1), to work offline or pin a
-vintage.
+Every import returns a `DataFrame` with documented columns, dates as `Date`, `MonthlyDate`,
+`QuarterlyDate` or an `Int` year, and `missing` for missing values. The public sources also read a
+file you downloaded before (`path=` for Fama-French and the yield curve, the zip's path for Z.1), to
+work offline or pin a vintage.
 
 ## Installation
 
@@ -74,7 +74,7 @@ Compustat and the link between the two:
 
 ```julia
 funda = import_Funda(wrds_conn)
-build_Funda!(funda)                   # book equity, one row per firm and fiscal year
+build_Funda!(funda)                   # book equity; last row per gvkey and calendar year
 
 link = import_ccm_link(wrds_conn)
 msf = add_gvkey_to_msf(link, select(msf, :permno, :mthcaldt, :datem, :mthret_adj, :mthprevcap))

@@ -1,18 +1,20 @@
 # Data diagnostics
 
-[`diagnose`](@ref) runs a few quick checks on a panel before you use it: the share of missing values
-in each column, duplicate (identifier, date) rows, impossible or extreme returns, and negative
-prices. It returns a `Dict` and changes nothing in the data.
+[`diagnose`](@ref) reports missing values, duplicate keys and selected outliers in a panel: the
+share of missing values in each column, duplicate (identifier, date) rows, impossible or extreme
+returns, and negative prices. It returns a `Dict` and does not modify the data.
 
 ```@setup diag
 using FinanceRoutines, DataFrames, Dates, PeriodicalDates
 ```
 
-## A panel with problems
+## Example panel
 
-Three stocks over four months, with errors put in on purpose:
+The simulated panel contains three securities observed over four months:
 
 ```@example diag
+using FinanceRoutines, DataFrames, Dates, PeriodicalDates
+
 df = DataFrame(
     permno = [fill(10001, 4); fill(10002, 4); fill(10003, 5)],
     datem  = MonthlyDate(2024, 1) .+
@@ -34,7 +36,7 @@ df = DataFrame(
 ## Run the checks
 
 `diagnose` looks for the identifier in `permno` and detects the date, return and price columns by
-name. Our date column is `datem`, which it does not detect:
+name. The date column here, `datem`, is not detected:
 
 ```@example diag
 report = diagnose(df)
