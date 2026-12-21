@@ -1,0 +1,79 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 447 362" width="447" height="362" role="img" aria-label="import_FF3() returns the monthly Fama-French factors as a DataFrame, from July 1926">
+<rect x=".5" y=".5" width="446" height="361" rx="10" fill="#0d1117" stroke="#30363d"/>
+<circle cx="24" cy="21" r="6" fill="#cb3c33"/><circle cx="44" cy="21" r="6" fill="#389826"/><circle cx="64" cy="21" r="6" fill="#9558b2"/>
+<g font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,'DejaVu Sans Mono',monospace" font-size="15" xml:space="preserve">
+<text x="26.0" y="66" textLength="54.0" fill="#7ee787" font-weight="700">julia&gt;</text>
+<text x="89.0" y="66" textLength="18.0" fill="#f0f6fc">ff</text>
+<text x="116.0" y="66" textLength="9.0" fill="#f0f6fc">=</text>
+<text x="134.0" y="66" textLength="108.0" fill="#f0f6fc">import_FF3()</text>
+<text x="26.0" y="102" textLength="54.0" fill="#8b949e">1204×5</text>
+<text x="89.0" y="102" textLength="81.0" fill="#8b949e">DataFrame</text>
+<text x="44.0" y="124" textLength="27.0" fill="#7ee787" font-weight="700">Row</text>
+<text x="80.0" y="124" textLength="9.0" fill="#d29922">│</text>
+<text x="98.0" y="124" textLength="45.0" fill="#7ee787" font-weight="700">datem</text>
+<text x="179.0" y="124" textLength="45.0" fill="#7ee787" font-weight="700">mktrf</text>
+<text x="242.0" y="124" textLength="27.0" fill="#7ee787" font-weight="700">smb</text>
+<text x="305.0" y="124" textLength="27.0" fill="#7ee787" font-weight="700">hml</text>
+<text x="368.0" y="124" textLength="18.0" fill="#7ee787" font-weight="700">rf</text>
+<text x="26.0" y="146" textLength="387.0" fill="#d29922">──────┼────────────────────────────────────</text>
+<text x="62.0" y="168" textLength="9.0" fill="#56d4dd" font-weight="700">1</text>
+<text x="80.0" y="168" textLength="9.0" fill="#d29922">│</text>
+<text x="98.0" y="168" textLength="63.0" fill="#f0f6fc">1926-07</text>
+<text x="188.0" y="168" textLength="36.0" fill="#f0f6fc">2.89</text>
+<text x="242.0" y="168" textLength="45.0" fill="#f0f6fc">-2.42</text>
+<text x="305.0" y="168" textLength="45.0" fill="#f0f6fc">-2.75</text>
+<text x="368.0" y="168" textLength="36.0" fill="#f0f6fc">0.22</text>
+<text x="62.0" y="190" textLength="9.0" fill="#56d4dd" font-weight="700">2</text>
+<text x="80.0" y="190" textLength="9.0" fill="#d29922">│</text>
+<text x="98.0" y="190" textLength="63.0" fill="#f0f6fc">1926-08</text>
+<text x="188.0" y="190" textLength="36.0" fill="#f0f6fc">2.64</text>
+<text x="242.0" y="190" textLength="45.0" fill="#f0f6fc">-1.44</text>
+<text x="314.0" y="190" textLength="36.0" fill="#f0f6fc">4.13</text>
+<text x="368.0" y="190" textLength="36.0" fill="#f0f6fc">0.25</text>
+<text x="62.0" y="212" textLength="9.0" fill="#56d4dd" font-weight="700">3</text>
+<text x="80.0" y="212" textLength="9.0" fill="#d29922">│</text>
+<text x="98.0" y="212" textLength="63.0" fill="#f0f6fc">1926-09</text>
+<text x="188.0" y="212" textLength="36.0" fill="#f0f6fc">0.38</text>
+<text x="242.0" y="212" textLength="45.0" fill="#f0f6fc">-1.36</text>
+<text x="314.0" y="212" textLength="36.0" fill="#f0f6fc">0.05</text>
+<text x="368.0" y="212" textLength="36.0" fill="#f0f6fc">0.23</text>
+<text x="62.0" y="234" textLength="9.0" fill="#56d4dd" font-weight="700">4</text>
+<text x="80.0" y="234" textLength="9.0" fill="#d29922">│</text>
+<text x="98.0" y="234" textLength="63.0" fill="#f0f6fc">1926-10</text>
+<text x="179.0" y="234" textLength="45.0" fill="#f0f6fc">-3.27</text>
+<text x="242.0" y="234" textLength="45.0" fill="#f0f6fc">-0.18</text>
+<text x="314.0" y="234" textLength="36.0" fill="#f0f6fc">0.78</text>
+<text x="368.0" y="234" textLength="36.0" fill="#f0f6fc">0.32</text>
+<text x="44.0" y="256" textLength="9.0" fill="#56d4dd" font-weight="700">⋮</text>
+<text x="80.0" y="256" textLength="9.0" fill="#d29922">│</text>
+<text x="125.0" y="256" textLength="9.0" fill="#f0f6fc">⋮</text>
+<text x="197.0" y="256" textLength="9.0" fill="#f0f6fc">⋮</text>
+<text x="260.0" y="256" textLength="9.0" fill="#f0f6fc">⋮</text>
+<text x="323.0" y="256" textLength="9.0" fill="#f0f6fc">⋮</text>
+<text x="377.0" y="256" textLength="9.0" fill="#f0f6fc">⋮</text>
+<text x="35.0" y="278" textLength="36.0" fill="#56d4dd" font-weight="700">1202</text>
+<text x="80.0" y="278" textLength="9.0" fill="#d29922">│</text>
+<text x="98.0" y="278" textLength="63.0" fill="#f0f6fc">2026-08</text>
+<text x="188.0" y="278" textLength="36.0" fill="#f0f6fc">2.91</text>
+<text x="251.0" y="278" textLength="36.0" fill="#f0f6fc">0.17</text>
+<text x="305.0" y="278" textLength="45.0" fill="#f0f6fc">-3.07</text>
+<text x="368.0" y="278" textLength="36.0" fill="#f0f6fc">0.29</text>
+<text x="35.0" y="300" textLength="36.0" fill="#56d4dd" font-weight="700">1203</text>
+<text x="80.0" y="300" textLength="9.0" fill="#d29922">│</text>
+<text x="98.0" y="300" textLength="63.0" fill="#f0f6fc">2026-09</text>
+<text x="179.0" y="300" textLength="45.0" fill="#f0f6fc">-0.95</text>
+<text x="242.0" y="300" textLength="45.0" fill="#f0f6fc">-2.92</text>
+<text x="305.0" y="300" textLength="45.0" fill="#f0f6fc">-1.76</text>
+<text x="368.0" y="300" textLength="36.0" fill="#f0f6fc">0.31</text>
+<text x="35.0" y="322" textLength="36.0" fill="#56d4dd" font-weight="700">1204</text>
+<text x="80.0" y="322" textLength="9.0" fill="#d29922">│</text>
+<text x="98.0" y="322" textLength="63.0" fill="#f0f6fc">2026-10</text>
+<text x="179.0" y="322" textLength="45.0" fill="#f0f6fc">-1.37</text>
+<text x="251.0" y="322" textLength="36.0" fill="#f0f6fc">0.62</text>
+<text x="314.0" y="322" textLength="36.0" fill="#f0f6fc">3.78</text>
+<text x="368.0" y="322" textLength="36.0" fill="#f0f6fc">0.36</text>
+<text x="260.0" y="344" textLength="36.0" fill="#8b949e">1197</text>
+<text x="305.0" y="344" textLength="36.0" fill="#8b949e">rows</text>
+<text x="350.0" y="344" textLength="63.0" fill="#8b949e">omitted</text>
+</g>
+</svg>
