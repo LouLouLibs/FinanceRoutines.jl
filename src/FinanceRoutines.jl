@@ -6,19 +6,16 @@ import BazerData: tlag
 import CSV
 import DataFrames: AbstractDataFrame, AsTable, DataFrame, DataFrameRow, ByRow, combine, groupby, ncol, nrow,
   nonunique, passmissing, Not, rename!, select, select!, subset, subset!, transform!, leftjoin, unique, disallowmissing!,
+  disallowmissing,
   metadata!
-import DataPipes: @p
 import Dates: Dates, Date, Day, Month, year
-import Decimals: Decimal
 import DataFrames: leftjoin!
 import Downloads
 import FlexiJoins
 using FlexiJoins: by_key, by_pred
-import GLM: coef, lm
 import IntervalSets:(..)
 import LibPQ: LibPQ, LibPQ.execute, LibPQ.Connection
 import LinearAlgebra: ColumnNorm, I, Symmetric, cholesky!, issuccess, ldiv!, opnorm, qr
-import Missings: Missings, missing, disallowmissing
 import PeriodicalDates: MonthlyDate, QuarterlyDate, quarter
 import Roots
 import Statistics: mean
@@ -57,7 +54,9 @@ include("EventStudy.jl")
 export import_gsw_parameters # basic data import function
 export GSWParameters         # the GSW type of yield curve calculations
 export gsw_yield, gsw_price, gsw_forward_rate, gsw_yield_curve, gsw_price_curve, 
-    gsw_return, gsw_excess_return
+    gsw_return, gsw_excess_return, gsw_curve_snapshot
+# Bond yields
+export bond_yield, bond_yield_excel
 
 # Fama-French data
 export import_FF3, import_FF5, import_FF_momentum
@@ -67,6 +66,8 @@ export Z1Release, z1_release, import_Z1, z1_metadata, z1_search
 export z1_curated_sets, z1_curated_set
 
 # WRDS
+# -- connection
+export open_wrds_pg, with_wrds_connection
 # -- CRSP
 export import_MSF, import_MSF_v2    # import Monthly Stock File
 export import_DSF, import_DSF_v2    # import Daily Stock File

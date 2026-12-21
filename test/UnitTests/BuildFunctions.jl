@@ -1,13 +1,13 @@
 # --------------------------------------------------------------------------------------------------
 # build_MSF! / build_Funda! on synthetic data (no WRDS)
 #
-# Reach package-only types (Decimal, MonthlyDate) through FinanceRoutines, since they are package
-# deps and not test-target deps.
+# Reach MonthlyDate through FinanceRoutines, since it is a package dep and not a test-target dep.
 # --------------------------------------------------------------------------------------------------
 
 import Dates: Date
 
-const _BDec = FinanceRoutines.Decimal
+import Decimals
+const _BDec = Decimals.Decimal   # a test-only dependency: what LibPQ returns for NUMERIC
 const _MD   = FinanceRoutines.MonthlyDate
 
 @testset verbose=true "build_MSF! / build_Funda! (no WRDS)" begin

@@ -58,8 +58,8 @@ function import_MSF(wrds_conn::WRDSConnection;
     msedelist_default = ["DLRET", "DLSTCD"]
 
     # extra variables come from msf if it has them, otherwise from msenames
-    extra = @p uppercase.(variables) |> filter(!isempty) |> unique |>
-        setdiff(__, vcat(msf_default, msenames_default, msedelist_default))
+    extra = setdiff(unique(filter(!isempty, uppercase.(variables))),
+        vcat(msf_default, msenames_default, msedelist_default))
     msf_cols = _get_postgres_columns("crsp", "msf"; wrds_conn=wrds_conn)
     msenames_cols = _get_postgres_columns("crsp", "msenames"; wrds_conn=wrds_conn)
     extra_msf = intersect(extra, msf_cols)
@@ -426,7 +426,7 @@ function import_MSF_v2(wrds_conn::WRDSConnection;
     )
 
     date_range = _validate_date_range(date_range)
-    extra = @p uppercase.(variables) |> filter(!isempty) |> unique
+    extra = unique(filter(!isempty, uppercase.(variables)))
 
     # ----------------------------------------------------------------------------------------------
     _import_progress(logging_level, "Getting monthly stock file (CIZ) ... msf_v2")
@@ -520,8 +520,9 @@ function import_MSF_v2(wrds_conn::WRDSConnection;
     )
     var_select = intersect(unique(var_select), Symbol.(names(df_msf_v2)))
 
-    @p df_msf_v2 |> select!(__, var_select) |> sort!(__, [:permno, :mthcaldt]) |>
-        disallowmissing!(__, [:mthcaldt])
+    select!(df_msf_v2, var_select)
+    sort!(df_msf_v2, [:permno, :mthcaldt])
+    disallowmissing!(df_msf_v2, [:mthcaldt])
     if "naics" in names(df_msf_v2)
         transform!(df_msf_v2, :naics => (x -> replace(x, "0" => missing)) => :naics)
     end

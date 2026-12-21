@@ -72,7 +72,7 @@ df_linktable = import_ccm_link(user="myusername", password="mypassword")
 - Requires active WRDS subscription and PostgreSQL access
 - Only primary security links are retained (see WRDS CCM documentation for link type details)
 - Missing link end dates are interpreted as currently active links
-- The function uses `@p` macro for pipeline operations and `@debug` for logging
+- The function uses `@debug` for logging
 - All date columns (`:linkdt`, `:linkenddt`) and `:permno` are set as non-missing
 
 # References
@@ -93,7 +93,7 @@ function import_ccm_link(wrds_conn::WRDSConnection)
     transform!(df_linktable, [:linkprim, :liid, :linktype] .=> ByRow(String3), renamecols=false)
 
     # Prepare the table
-    @p df_linktable |> filter!(_.linktype ∈ ("LU", "LC", "LS") && _.linkprim ∈ ("P", "C") )
+    filter!(row -> row.linktype ∈ ("LU", "LC", "LS") && row.linkprim ∈ ("P", "C"), df_linktable)
     df_linktable[ ismissing.(df_linktable.linkenddt), :linkenddt ] .= Dates.today();
     disallowmissing!(df_linktable, [:linkdt, :linkenddt, :lpermno]);
     @debug "renaming lpermno in linktable to permno"

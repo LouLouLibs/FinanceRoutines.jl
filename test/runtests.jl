@@ -6,7 +6,6 @@ using Test
 
 import DataFrames: DataFrame, allowmissing!, AsTable,  ByRow, combine, groupby, innerjoin,
     insertcols!, leftjoin, Not, nrow, names, rename!, select, sort, subset, transform, transform!
-import DataPipes: @p
 # --------------------------------------------------------------------------------------------------
 
 

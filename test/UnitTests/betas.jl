@@ -69,15 +69,14 @@
         subdf[!, [:a, :bmkt, :bF1, :bF2]] = β
     end
     
-    df_test1 = @p df_firms |>
-        subset(__, :a => ByRow(x -> !ismissing(x))) |>
-        select(__, :datem, :firm_id, 
+    df_test1 = subset(df_firms, :a => ByRow(x -> !ismissing(x)))
+    df_test1 = select(df_test1, :datem, :firm_id, 
             [:a, :α]       => ByRow((x,y) -> x - y) => :Δ_a, 
             [:bmkt, :βmkt] => ByRow((x,y) -> x - y) => :Δ_bmkt, 
             [:bF1, :βF1]   => ByRow((x,y) -> x - y) => :Δ_bF1, 
-            [:bF2, :βF2]   => ByRow((x,y) -> x - y) => :Δ_bF2) |> 
-        groupby(__, :firm_id) |>
-        combine(__, [:Δ_a, :Δ_bmkt, :Δ_bF1, :Δ_bF2] .=> mean, renamecols=false)
+            [:bF2, :βF2]   => ByRow((x,y) -> x - y) => :Δ_bF2)
+    df_test1 = combine(groupby(df_test1, :firm_id), [:Δ_a, :Δ_bmkt, :Δ_bF1, :Δ_bF2] .=> mean,
+        renamecols=false)
     
     @test isapprox.(0.0,
         maximum(abs.(Array(combine(df_test1, [:Δ_a, :Δ_bmkt, :Δ_bF1, :Δ_bF2] .=> mean)[1, :]))),
