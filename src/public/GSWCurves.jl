@@ -425,7 +425,7 @@ function gsw_return(maturity::Real,
     end
     
     # Time the bond ages between the two observations (years): the actual holding period when
-    # given (add_returns! passes the gap between dates), else a fixed step for the frequency
+    # given (gsw_add_returns! passes the gap between dates), else a fixed step for the frequency
     Δt = if !isnothing(holding_period)
         holding_period > 0 || throw(ArgumentError("holding_period must be positive, got $holding_period"))
         holding_period

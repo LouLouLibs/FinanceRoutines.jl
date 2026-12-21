@@ -65,6 +65,7 @@ export import_gsw_parameters # basic data import function
 export GSWParameters         # the GSW type of yield curve calculations
 export gsw_yield, gsw_price, gsw_forward_rate, gsw_yield_curve, gsw_price_curve, 
     gsw_return, gsw_excess_return, gsw_curve_snapshot
+export gsw_add_yields!, gsw_add_prices!, gsw_add_returns!, gsw_add_excess_returns!
 # Bond yields
 export bond_yield, bond_yield_excel
 

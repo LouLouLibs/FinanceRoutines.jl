@@ -10,7 +10,7 @@
 # GSW DataFrame Wrapper Functions
 # ------------------------------------------------------------------------------------------
 """
-    add_yields!(df, maturities; validate=true)
+    gsw_add_yields!(df, maturities; validate=true)
 
 Add yield calculations to a DataFrame containing GSW parameters.
 
@@ -30,13 +30,13 @@ model parameters in the DataFrame.
 df = import_gsw_parameters()
 
 # Add single maturity
-add_yields!(df, 10.0)
+gsw_add_yields!(df, 10.0)
 
 # Add multiple maturities  
-add_yields!(df, [1, 2, 5, 10, 30])
+gsw_add_yields!(df, [1, 2, 5, 10, 30])
 
 # Add with custom maturity (fractional)
-add_yields!(df, [0.25, 0.5, 1.0])
+gsw_add_yields!(df, [0.25, 0.5, 1.0])
 ```
 
 # Notes
@@ -45,7 +45,7 @@ add_yields!(df, [0.25, 0.5, 1.0])
 - Handles missing parameter values gracefully
 - Validates required columns are present
 """
-function add_yields!(df::DataFrame, maturities::Union{Real, AbstractVector{<:Real}}; 
+function gsw_add_yields!(df::DataFrame, maturities::Union{Real, AbstractVector{<:Real}}; 
                     validate::Bool = true)
     
     if validate
@@ -83,7 +83,7 @@ end
 
 # --------------------------------------------------------------------------------------------------
 """
-    add_prices!(df, maturities; face_value=100.0, validate=true)
+    gsw_add_prices!(df, maturities; face_value=100.0, validate=true)
 
 Add zero-coupon bond price calculations to a DataFrame containing GSW parameters.
 
@@ -101,13 +101,13 @@ Add zero-coupon bond price calculations to a DataFrame containing GSW parameters
 df = import_gsw_parameters()
 
 # Add prices for multiple maturities
-add_prices!(df, [1, 5, 10])
+gsw_add_prices!(df, [1, 5, 10])
 
 # Add prices with different face value
-add_prices!(df, 10.0, face_value=1000.0)
+gsw_add_prices!(df, 10.0, face_value=1000.0)
 ```
 """
-function add_prices!(df::DataFrame, maturities::Union{Real, AbstractVector{<:Real}}; 
+function gsw_add_prices!(df::DataFrame, maturities::Union{Real, AbstractVector{<:Real}}; 
                     face_value::Real = 100.0, validate::Bool = true)
     
     if validate
@@ -149,7 +149,7 @@ end
 
 # --------------------------------------------------------------------------------------------------
 """
-    add_returns!(df, maturity; frequency=:daily, return_type=:log, validate=true)
+    gsw_add_returns!(df, maturity; frequency=:daily, return_type=:log, validate=true)
 
 Add bond return calculations to a DataFrame containing GSW parameters.
 
@@ -172,10 +172,10 @@ Calculates returns by comparing bond prices across time periods. Rows need one d
 df = import_gsw_parameters()
 
 # Add daily log returns for 10-year bond
-add_returns!(df, 10.0)
+gsw_add_returns!(df, 10.0)
 
 # Add monthly arithmetic returns for 5-year bond  
-add_returns!(df, 5.0, frequency=:monthly, return_type=:arithmetic)
+gsw_add_returns!(df, 5.0, frequency=:monthly, return_type=:arithmetic)
 ```
 
 # Notes
@@ -190,7 +190,7 @@ add_returns!(df, 5.0, frequency=:monthly, return_type=:arithmetic)
 - Missing parameters or no eligible lag give `missing`. Monthly and annual observations
   must be within half a period of the target date.
 """
-function add_returns!(df::DataFrame, maturity::Real; 
+function gsw_add_returns!(df::DataFrame, maturity::Real; 
                      frequency::Symbol = :daily, 
                      return_type::Symbol = :log,
                      validate::Bool = true)
@@ -232,7 +232,7 @@ end
 
 
 # --------------------------------------------------------------------------------------------------
-# Lag selection for add_returns! / add_excess_returns!
+# Lag selection for gsw_add_returns! / gsw_add_excess_returns!
 #
 # For each row, the lag observation is the EARLIER row whose date is closest to `date - period`
 # (period = 1 day, 1 month or 1 year). So:
@@ -286,12 +286,12 @@ end
 
 # --------------------------------------------------------------------------------------------------
 """
-    add_excess_returns!(df, maturity; risk_free_maturity=0.25, frequency=:daily, return_type=:log, validate=true)
+    gsw_add_excess_returns!(df, maturity; risk_free_maturity=0.25, frequency=:daily, return_type=:log, validate=true)
 
 Add excess return calculations (bond return - risk-free return) to DataFrame.
 
 # Arguments  
-- Same as `add_returns!` plus:
+- Same as `gsw_add_returns!` plus:
 - `risk_free_maturity::Real`: Maturity of the risk-free yield (default: 0.25 for 3-month). The
   risk-free return is that yield on the lag date accrued over the holding period (see
   [`gsw_excess_return`](@ref))
@@ -299,7 +299,7 @@ Add excess return calculations (bond return - risk-free return) to DataFrame.
 # Returns
 - `DataFrame`: Modified DataFrame with excess return column named `excess_ret_Xy_frequency`
 """
-function add_excess_returns!(df::DataFrame, maturity::Real; 
+function gsw_add_excess_returns!(df::DataFrame, maturity::Real; 
                             risk_free_maturity::Real = 0.25,
                             frequency::Symbol = :daily,
                             return_type::Symbol = :log,
@@ -455,3 +455,14 @@ function _maturity_to_column_name(prefix::String, maturity::Real)
 end
 # --------------------------------------------------------------------------------------------------
 
+
+# --------------------------------------------------------------------------------------------------
+# Deprecated names (before v0.7 these were unexported and had no gsw_ prefix)
+for (old, new) in ((:add_yields!, :gsw_add_yields!), (:add_prices!, :gsw_add_prices!),
+                   (:add_returns!, :gsw_add_returns!), (:add_excess_returns!, :gsw_add_excess_returns!))
+    @eval function $old(args...; kwargs...)
+        Base.depwarn($("`$old` is deprecated; use `$new`"), $(QuoteNode(old)))
+        return $new(args...; kwargs...)
+    end
+end
+# --------------------------------------------------------------------------------------------------

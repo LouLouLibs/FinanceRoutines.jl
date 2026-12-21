@@ -120,7 +120,7 @@ The function downloads yield curves from the [NY Fed GSW](https://www.federalres
 
 ```julia
 df_GSW = import_gsw_parameters(date_range=(Date("1960-01-01"), Dates.today()) )
-FinanceRoutines.add_yields!(df_GSW, [1, 10]) # maturities is in years
+gsw_add_yields!(df_GSW, [1, 10]) # maturities is in years
 # or compute the yields yourself using functions
 transform!(df_GSW, 
     AsTable(:) => ByRow(row -> 

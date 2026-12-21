@@ -34,6 +34,9 @@
 ### API
 - Exported: `open_wrds_pg`, `with_wrds_connection`, `bond_yield`, `bond_yield_excel`,
   `gsw_curve_snapshot` (the docs already used them).
+- The GSW DataFrame functions are renamed and exported: `gsw_add_yields!`, `gsw_add_prices!`,
+  `gsw_add_returns!`, `gsw_add_excess_returns!`. The old unexported names (`add_yields!`, ...)
+  still work and emit a deprecation warning.
 - `import_FF3`, `import_FF5`, `import_FF_momentum` and `import_gsw_parameters` accept `path=` to
   read a file already on disk instead of downloading.
 - The build functions (`build_MSF!`, `build_MSF`, `build_MSF_v2!`, `build_MSF_v2`,

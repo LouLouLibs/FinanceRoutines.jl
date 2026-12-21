@@ -25,15 +25,15 @@ using FinanceRoutines;
 df = import_gsw_parameters(date_range=(Date("1960-01-01"), Dates.today()) )
 
 # Add yield calculations for multiple maturities
-FinanceRoutines.add_yields!(df, [1, 2, 5, 10, 30])
+gsw_add_yields!(df, [1, 2, 5, 10, 30])
 
 # Add bond prices
-FinanceRoutines.add_prices!(df, [1, 5, 10])
+gsw_add_prices!(df, [1, 5, 10])
 
 # Calculate daily returns for 10-year bonds
-FinanceRoutines.add_returns!(df, 10.0, frequency=:daily, return_type=:log)
+gsw_add_returns!(df, 10.0, frequency=:daily, return_type=:log)
 # Calculate excess returns over 3-month rate
-FinanceRoutines.add_excess_returns!(df, 10.0, risk_free_maturity=0.25)
+gsw_add_excess_returns!(df, 10.0, risk_free_maturity=0.25)
 ```
 
 
@@ -120,19 +120,19 @@ fwd_rate = gsw_forward_rate(2.0, 3.0, params)
 
 ```julia
 # Add yields for multiple maturities
-FinanceRoutines.add_yields!(df, [1, 2, 5, 10, 30])
+gsw_add_yields!(df, [1, 2, 5, 10, 30])
 
 # Add prices with custom face value
-FinanceRoutines.add_prices!(df, [1, 5, 10], face_value=100.0)
+gsw_add_prices!(df, [1, 5, 10], face_value=100.0)
 
 # Add daily log returns
-FinanceRoutines.add_returns!(df, 10.0, frequency=:daily, return_type=:log)
+gsw_add_returns!(df, 10.0, frequency=:daily, return_type=:log)
 
 # Add monthly arithmetic returns
-FinanceRoutines.add_returns!(df, 5.0, frequency=:monthly, return_type=:arithmetic)
+gsw_add_returns!(df, 5.0, frequency=:monthly, return_type=:arithmetic)
 
 # Add excess returns
-FinanceRoutines.add_excess_returns!(df, 10.0, risk_free_maturity=0.25)
+gsw_add_excess_returns!(df, 10.0, risk_free_maturity=0.25)
 ```
 
 Each return runs from a lag observation to the row's date. The lag is the earlier row closest to
@@ -194,9 +194,9 @@ using DataFrames, Statistics
 df = import_gsw_parameters(date_range=(Date("1970-01-01"), Date("1989-12-31")))
 
 # Add calculations
-FinanceRoutines.add_yields!(df, 1)  # 1-year yields
-FinanceRoutines.add_prices!(df, 1)  # 1-year prices  
-FinanceRoutines.add_returns!(df, 2, frequency=:daily, return_type=:log)  # 2-year daily returns
+gsw_add_yields!(df, 1)  # 1-year yields
+gsw_add_prices!(df, 1)  # 1-year prices  
+gsw_add_returns!(df, 2, frequency=:daily, return_type=:log)  # 2-year daily returns
 
 # Analyze by decade
 transform!(df, :date => (x -> year.(x) .÷ 10 * 10) => :decade)

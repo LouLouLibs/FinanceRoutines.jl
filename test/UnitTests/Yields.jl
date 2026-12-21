@@ -137,9 +137,9 @@
         df_GSW = import_gsw_parameters(path=gsw_file, date_range = (Date("1970-01-01"), Date("1989-12-31")))
         
         # Test original functions with new names
-        FinanceRoutines.add_yields!(df_GSW, 1.0)
-        FinanceRoutines.add_prices!(df_GSW, 1.0)
-        FinanceRoutines.add_returns!(df_GSW, 2.0, frequency=:daily, return_type=:log)
+        gsw_add_yields!(df_GSW, 1.0)
+        gsw_add_prices!(df_GSW, 1.0)
+        gsw_add_returns!(df_GSW, 2.0, frequency=:daily, return_type=:log)
 
         
         # Verify columns were created
@@ -174,21 +174,21 @@
         df_GSW = import_gsw_parameters(path=gsw_file, date_range = (Date("1980-01-01"), Date("1985-12-31")))
         
         # Test multiple maturities at once
-        FinanceRoutines.add_yields!(df_GSW, [0.5, 1, 2, 5, 10])
+        gsw_add_yields!(df_GSW, [0.5, 1, 2, 5, 10])
         expected_yield_cols = ["yield_0.5y", "yield_1y", "yield_2y", "yield_5y", "yield_10y"]
         @test all(col -> col in names(df_GSW), expected_yield_cols)
         
         # Test multiple prices
-        FinanceRoutines.add_prices!(df_GSW, [1, 5, 10], face_value=100.0)
+        gsw_add_prices!(df_GSW, [1, 5, 10], face_value=100.0)
         expected_price_cols = ["price_1y", "price_5y", "price_10y"]
         @test all(col -> col in names(df_GSW), expected_price_cols)
         
         # Test different frequencies
-        FinanceRoutines.add_returns!(df_GSW, 5, frequency=:monthly, return_type=:arithmetic)
+        gsw_add_returns!(df_GSW, 5, frequency=:monthly, return_type=:arithmetic)
         @test "ret_5y_monthly" in names(df_GSW)
         
         # Test excess returns
-        FinanceRoutines.add_excess_returns!(df_GSW, 10, risk_free_maturity=0.25)
+        gsw_add_excess_returns!(df_GSW, 10, risk_free_maturity=0.25)
         @test "excess_ret_10y_daily" in names(df_GSW)
         
         # Test that calculations work with missing data
@@ -240,7 +240,7 @@
             BETA3 = [missing], TAU1 = [2.5], TAU2 = [missing]
         )
         
-        FinanceRoutines.add_yields!(df_with_missing, 10.0)
+        gsw_add_yields!(df_with_missing, 10.0)
         @test !ismissing(df_with_missing.yield_10y[1])  # Should work with 3-factor model
     end
 
@@ -285,7 +285,7 @@
             BETA3 = [0.8, missing], TAU1 = [2.5, 2.4], TAU2 = [0.5, missing]
         )
         
-        FinanceRoutines.add_yields!(df_mixed, 10.0)
+        gsw_add_yields!(df_mixed, 10.0)
         @test !ismissing(df_mixed.yield_10y[1])  # 4-factor period
         @test !ismissing(df_mixed.yield_10y[2])  # 3-factor period
     end
@@ -470,7 +470,7 @@
     end
 
     # Synthetic business-day panel: lags must follow trading days, not calendar days
-    @testset "add_returns! / add_excess_returns! lag by observation" begin
+    @testset "gsw_add_returns! / gsw_add_excess_returns! lag by observation" begin
         bdays = [d for d in Date(2023, 1, 2):Day(1):Date(2023, 6, 30) if Dates.dayofweek(d) <= 5]
         n = length(bdays)
         df_syn = DataFrame(date = bdays,
@@ -481,7 +481,7 @@
 
         # daily: only the first row has no lag; Monday uses Friday, aged by 3 calendar days
         d = copy(df_syn)
-        FinanceRoutines.add_returns!(d, 10.0; frequency=:daily)
+        gsw_add_returns!(d, 10.0; frequency=:daily)
         @test ismissing(d.ret_10y_daily[1])
         @test all(!ismissing, d.ret_10y_daily[2:end])
         i_mon = findfirst(x -> Dates.dayofweek(x) == 1, d.date[2:end]) + 1
@@ -489,7 +489,7 @@
             frequency=:daily, holding_period=3 / 365.25)
 
         de = copy(df_syn)
-        FinanceRoutines.add_excess_returns!(de, 10.0; frequency=:daily)
+        gsw_add_excess_returns!(de, 10.0; frequency=:daily)
         @test all(!ismissing, de.excess_ret_10y_daily[2:end])
         @test de.excess_ret_10y_daily[i_mon] ≈ gsw_excess_return(10.0, par(i_mon), par(i_mon - 1);
             frequency=:daily, holding_period=3 / 365.25)
@@ -497,7 +497,7 @@
         # monthly on month-end rows: Feb 28 lags to Jan 31, only the first month is missing
         me_idx = [findlast(x -> Dates.yearmonth(x) == ym, bdays) for ym in unique(Dates.yearmonth.(bdays))]
         dm = df_syn[me_idx, :]
-        FinanceRoutines.add_returns!(dm, 5.0; frequency=:monthly)
+        gsw_add_returns!(dm, 5.0; frequency=:monthly)
         @test ismissing(dm.ret_5y_monthly[1])
         @test all(!ismissing, dm.ret_5y_monthly[2:end])
         @test dm.ret_5y_monthly[2] ≈ gsw_return(5.0, par(me_idx[2]), par(me_idx[1]);
@@ -505,7 +505,7 @@
 
         # monthly on daily rows: rolling one-month returns, missing only during the first month
         dd = copy(df_syn)
-        FinanceRoutines.add_returns!(dd, 5.0; frequency=:monthly)
+        gsw_add_returns!(dd, 5.0; frequency=:monthly)
         first_full = findfirst(x -> x >= Date(2023, 2, 2), dd.date)
         @test all(!ismissing, dd.ret_5y_monthly[first_full:end])
         @test all(ismissing, dd.ret_5y_monthly[dd.date .< Date(2023, 1, 18)])
@@ -515,14 +515,14 @@
         dh = copy(df_syn)
         allowmissing!(dh, :BETA0)
         dh.BETA0[i_mon] = missing
-        FinanceRoutines.add_returns!(dh, 10.0; frequency=:daily)
+        gsw_add_returns!(dh, 10.0; frequency=:daily)
         @test ismissing(dh.ret_10y_daily[i_mon])
         @test dh.ret_10y_daily[i_mon + 1] ≈ gsw_return(10.0, par(i_mon + 1), par(i_mon - 1);
             frequency=:daily, holding_period=4 / 365.25)
 
         # a gap longer than half a period leaves the monthly return missing
         dg = df_syn[me_idx[[1, 2, 4, 5]], :]     # March month-end removed
-        FinanceRoutines.add_returns!(dg, 5.0; frequency=:monthly)
+        gsw_add_returns!(dg, 5.0; frequency=:monthly)
         @test ismissing(dg.ret_5y_monthly[3])    # April has no month-earlier row
         @test !ismissing(dg.ret_5y_monthly[4])
     end
@@ -550,10 +550,10 @@
         df = DataFrame(date = [Date("2020-01-02"), Date("2020-01-03")],
             BETA0 = [5.0, 5.1], BETA1 = [-2.0, -2.0], BETA2 = [1.5, 1.5], BETA3 = [0.8, 0.8],
             TAU1 = [2.5, 2.5], TAU2 = [0.5, 0.5])
-        @test_throws ArgumentError FinanceRoutines.add_yields!(copy(df), [0.0, 1.0])
-        @test_throws ArgumentError FinanceRoutines.add_prices!(copy(df), 1.0; face_value = -1)
-        @test_throws ArgumentError FinanceRoutines.add_prices!(copy(df), [-1.0])
-        for f in (FinanceRoutines.add_returns!, FinanceRoutines.add_excess_returns!)
+        @test_throws ArgumentError gsw_add_yields!(copy(df), [0.0, 1.0])
+        @test_throws ArgumentError gsw_add_prices!(copy(df), 1.0; face_value = -1)
+        @test_throws ArgumentError gsw_add_prices!(copy(df), [-1.0])
+        for f in (gsw_add_returns!, gsw_add_excess_returns!)
             @test_throws ArgumentError f(copy(df), -1.0)
             @test_throws ArgumentError f(copy(df), 10.0; frequency = :weekly)
             @test_throws ArgumentError f(copy(df), 10.0; return_type = :simple)
@@ -561,8 +561,8 @@
             @test_throws ArgumentError f(select(df, Not(:TAU2)), 10.0)          # missing parameter
             @test_throws ArgumentError f(df[1:0, :], 10.0)                      # empty
         end
-        # add_returns! keeps the column order and appends the return column
-        out = FinanceRoutines.add_returns!(copy(df), 10.0)
+        # gsw_add_returns! keeps the column order and appends the return column
+        out = gsw_add_returns!(copy(df), 10.0)
         @test names(out) == vcat(names(df), "ret_10y_daily")
 
         # raw GSW file cleaning and validation
@@ -599,6 +599,16 @@
         @test y ≈ (1.025 - 0.20) / 0.20 * 2 atol = 1e-8
     end
 
+    @testset "Deprecated add_*! names" begin
+        df_dep = DataFrame(date = [Date(2020, 1, 2), Date(2020, 1, 3)], BETA0 = [5.0, 5.1],
+            BETA1 = [-2.0, -2.1], BETA2 = [1.5, 1.4], BETA3 = [0.8, 0.8], TAU1 = [2.5, 2.4], TAU2 = [0.5, 0.5])
+        old = @test_deprecated FinanceRoutines.add_yields!(copy(df_dep), 10)
+        @test isequal(old, gsw_add_yields!(copy(df_dep), 10))
+        @test_deprecated FinanceRoutines.add_prices!(copy(df_dep), 10)
+        @test_deprecated FinanceRoutines.add_returns!(copy(df_dep), 10)
+        @test_deprecated FinanceRoutines.add_excess_returns!(copy(df_dep), 10)
+    end
+
     isnothing(gsw_file) || rm(gsw_file; force=true)
 end  # @testset "GSW Extended Test Suite"
 
@@ -616,11 +626,11 @@ end  # @testset "GSW Extended Test Suite"
     s, m = Date(2025, 1, 30), Date(2025, 1, 31)
     df = DataFrame(date=Union{Missing,Date}[s,m], BETA0=5., BETA1=0., BETA2=0.,
                    BETA3=0., TAU1=1., TAU2=1.)
-    @test FinanceRoutines.add_returns!(df, 1).ret_1y_daily[2] ≈ 0.05/365.25
-    @test FinanceRoutines.add_excess_returns!(df, 1).excess_ret_1y_daily[2] ≈ 0 atol=1e-14
-    @test ismissing(FinanceRoutines.add_returns!(df, 0.001)[2, "ret_0.001y_daily"])
+    @test gsw_add_returns!(df, 1).ret_1y_daily[2] ≈ 0.05/365.25
+    @test gsw_add_excess_returns!(df, 1).excess_ret_1y_daily[2] ≈ 0 atol=1e-14
+    @test ismissing(gsw_add_returns!(df, 0.001)[2, "ret_0.001y_daily"])
     df.date[1] = missing
-    @test_throws ArgumentError FinanceRoutines.add_returns!(df, 1)
+    @test_throws ArgumentError gsw_add_returns!(df, 1)
     excel = FinanceRoutines.bond_yield_excel
     for basis in (0, 4)
         @test_throws ArgumentError excel(s, m, 0.05, 100., 100.; basis=basis)
@@ -642,10 +652,10 @@ end
              Date(2020,9,1), Date(2020,9,2)]
     df = DataFrame(date=dates, BETA0=[5.,5.,-999.,5.,5.,5.], BETA1=0., BETA2=0.,
                    BETA3=0., TAU1=1., TAU2=1.)
-    FinanceRoutines.add_yields!(df, 5)
+    gsw_add_yields!(df, 5)
     @test ismissing(df.yield_5y[3])
-    FinanceRoutines.add_returns!(df, 5)
-    FinanceRoutines.add_excess_returns!(df, 5)
+    gsw_add_returns!(df, 5)
+    gsw_add_excess_returns!(df, 5)
     # Seven days are allowed. The flagged row makes the next gap eight days.
     for values in (df.ret_5y_daily, df.excess_ret_5y_daily)
         @test ismissing.(values) == [true, false, true, true, true, false]
