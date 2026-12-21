@@ -1,60 +1,66 @@
-# Advanced WRDS
+# Custom WRDS queries
 
+The imports cover the common datasets. For anything else, run your own SQL on the same connection
+with [LibPQ.jl](https://github.com/iamed2/LibPQ.jl), which `FinanceRoutines.jl` already uses, and
+turn the result into a `DataFrame`. This page collects examples; open an
+[issue](https://github.com/LouLouLibs/FinanceRoutines.jl/issues) to add one. The code needs a WRDS
+account and is not run when this site is built.
 
-The package provides ready-built query to the postgres WRDS database. 
-The queries are the most common and used ones and allow to get a crsp/compustat dataset fairly quickly.
+The examples start from this preamble. [DataPipes.jl](https://github.com/JuliaAPlavin/DataPipes.jl)
+and [BazerData.jl](https://github.com/LouLouLibs/BazerData.jl) (for `tabulate`) are not dependencies
+of the package: add them to your own environment.
 
-Some people will want to run their own queries. 
-This is a little outside the scope of the package but I keep this page as a list of examples that can be useful.
-Post an issue if you want to add to the list. 
-
-We are always going to start by opening a connection to WRDS.
-So for the rest of the examples I will assume that we include the preamble
 ```julia
 using FinanceRoutines
 using DataFrames, DataPipes, Dates
 import LibPQ
 
-using BazerData # see https://github.com/louloulibs/BazerData.jl
-wrds_conn = FinanceRoutines.open_wrds_pg();
+using BazerData
+wrds_conn = open_wrds_pg();
 ```
 
-## CRSP: Filtering on names
+## What is in a table
 
-To get information on what columns are available, query the `information_schema`:
+The `information_schema` lists the columns of every table:
+
 ```julia
-postgre_query_columns= """
+postgre_query_columns = """
     SELECT *
         FROM information_schema.columns
     WHERE table_schema = 'crsp'
-      AND table_name   = 'StkSecurityInfoHist';
+      AND table_name   = 'stksecurityinfohist';
 """
 msenames_columns = @p LibPQ.execute(wrds_conn, postgre_query_columns) |>
-    DataFrame |> __.column_name |> sort 
+    DataFrame |> __.column_name |> sort
 ```
 
-Sometimes we want to know what are the tables available, for example the `meta` tables
+and the tables of a schema, here CRSP's `meta` tables:
+
 ```julia
-postgre_query =  """
+postgre_query = """
 SELECT table_name, table_schema, table_type
     FROM information_schema.tables
     WHERE table_name LIKE 'meta%' AND table_schema = 'crsp'
 """
-LibPQ.execute(wrds_conn, postgre_query) |> DataFrame 
+LibPQ.execute(wrds_conn, postgre_query) |> DataFrame
 ```
 
+## Monthly returns of companies found by name
 
-Now imagine that we want to pull columns from the monthly stock file with the following conditions: a given time frame (e.g. the 2000s) and company names that contain "AP".
-We would get the `permno` that match from `StkSecurityInfoHist` and match it on the fly to `msf`
+Security names live in `crsp.stksecurityinfohist`, one row per period in which a security's
+description did not change. A security has several such rows over its life (Apple Computer became
+Apple Inc. in 2007), so join on `permno` **and** on the date falling inside the row's validity
+interval. Joining on `permno` alone repeats every month once per name the security ever had.
 
 ```julia
 postgre_query = """
-SELECT msf.cusip, msf.permno, msf.mthcaldt, msf.mthprc, msf.mthret, msf.mthvol, msf.shrout, msf.siccd,
-       stkinfo.issuernm
+SELECT msf.cusip, msf.permno, msf.mthcaldt, msf.mthprc, msf.mthret, msf.mthvol, msf.shrout,
+       msf.siccd, stkinfo.issuernm
 FROM crsp.msf_v2 AS msf
-INNER JOIN crsp.StkSecurityInfoHist AS stkinfo 
-  ON msf.permno = stkinfo.permno
-WHERE stkinfo.issuernm ~ '(^APPLE|TESLA)'
+INNER JOIN crsp.stksecurityinfohist AS stkinfo
+   ON msf.permno = stkinfo.permno
+  AND msf.mthcaldt BETWEEN stkinfo.secinfostartdt AND stkinfo.secinfoenddt
+WHERE stkinfo.issuernm ~ '^(APPLE|TESLA)'
   AND msf.mthcaldt >= '2010-01-01'
   AND msf.mthcaldt <= '2019-12-31';
 """
@@ -63,17 +69,9 @@ df_msf = LibPQ.execute(wrds_conn, postgre_query) |> DataFrame
 tabulate(df_msf, [:permno, :issuernm])
 ```
 
-```bash
- permno  issuernm                   │ Freq.  Percent  Cum           Hist.
-────────────────────────────────────┼───────────────────────────────────────────────
- 14593   APPLE COMPUTER INC         │  600    29.2    29   ███████████████████████▉
- 14593   APPLE INC                  │  600    29.2    58   ███████████████████████▉
- 15338   APPLE HOSPITALITY REIT INC │  280    13.6    72   ███████████▏
- 93436   TESLA MOTORS INC           │  115     5.6    78   ████▋
- 93436   TESLA INC                  │  460    22.4    100  ██████████████████▎
- ```
+Each security-month appears once, under the name it had that month. The pattern matches any issuer
+whose name starts with APPLE or TESLA, so it also finds unrelated companies (Apple Hospitality
+REIT): filter on `permno` once you know the ones you want.
 
-
-
-
-
+[`import_MSF_v2`](@ref) applies the same date-interval join, and checks that it does not duplicate
+any month.

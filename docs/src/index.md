@@ -1,71 +1,72 @@
-# FinanceRoutines.jl
+```@raw html
+---
+layout: home
 
-*Some useful tools to work with academic financial data in Julia*
+hero:
+  name: FinanceRoutines.jl
+  text: Academic finance data, organized
+  tagline: CRSP, Compustat, Fama-French factors, the Treasury yield curve and the Fed's Financial Accounts, as tidy DataFrames in Julia.
+  actions:
+    - theme: brand
+      text: Get started
+      link: /man/getting_started
+    - theme: alt
+      text: Reference
+      link: /lib/public
+    - theme: alt
+      text: GitHub
+      link: https://github.com/LouLouLibs/FinanceRoutines.jl
 
-## Introduction
+features:
+  - title: CRSP and Compustat
+    details: Monthly and daily stock files in the new CIZ format and the legacy SIZ one, delisting returns handled explicitly, Compustat fundamentals and the CRSP-Compustat link, from the WRDS server.
+    link: /man/wrds_guide
+  - title: Fama-French factors
+    details: The three- and five-factor models and momentum from Kenneth French's library, daily, monthly or annual, with dates you can join on.
+    link: /man/fama_french
+  - title: Treasury yield curve
+    details: The Fed's Gürkaynak-Sack-Wright curve since 1961. Yields, prices and returns of zero-coupon bonds at any maturity.
+    link: /man/yield_curve_gsw
+  - title: Financial Accounts (Z.1)
+    details: Sector balance sheets and holdings from the Fed's flow of funds, by series code, with units, descriptions and pinned releases.
+    link: /man/z1
+  - title: Analytics
+    details: Rolling betas, portfolio returns, event studies, data diagnostics and bond yields.
+    link: /demo/beta
+---
+```
 
-This package provides a collection of routines for academic finance work.
-It gives you a clean pipeline from raw WRDS data (CRSP, Compustat) through to standard research datasets, plus tools for Fama-French factors, treasury yield curves, portfolio construction, and data diagnostics.
-
-File [issues](https://github.com/louloulibs/FinanceRoutines.jl/issues) for comments.
-
-
-## Installation
-
-`FinanceRoutines.jl` is a registered package in the [`loulouJL`](https://github.com/LouLouLibs/loulouJL) registry.
-You can install it via the Julia package manager:
+## What it looks like
 
 ```julia
-using Pkg
-pkg"registry add https://github.com/LouLouLibs/loulouJL.git"
-Pkg.add("FinanceRoutines")
+using FinanceRoutines
+
+ff = import_FF3()                                   # Fama-French factors, monthly
+gsw = import_gsw_parameters()                       # the Treasury curve, daily
+gsw_add_yields!(gsw, [1, 10])                       # adds yield_1y, yield_10y
+z1 = import_Z1(:household_balance_sheet)            # Financial Accounts, quarterly
+msf = with_wrds_connection(import_MSF_v2)           # CRSP monthly (WRDS account)
 ```
 
-Or install directly from GitHub:
-```julia
-import Pkg
-Pkg.add("https://github.com/louloulibs/FinanceRoutines.jl")
+Each call returns a `DataFrame` with documented columns, dates as `Date`, `MonthlyDate` or
+`QuarterlyDate`, and `missing` for missing values. The guides show each source on real data, with
+figures built when this site is built.
+
+```@raw html
+<figure class="fr-figure">
+  <img class="fr-light" src="./man/gsw_yields_light.svg" alt="Zero-coupon Treasury yields since 1961">
+  <img class="fr-dark" src="./man/gsw_yields_dark.svg" alt="Zero-coupon Treasury yields since 1961">
+  <figcaption>Treasury yields since 1961, from the <a href="./man/yield_curve_gsw">yield curve guide</a>.</figcaption>
+</figure>
 ```
 
-## Usage
+## Install
 
-  - WRDS (CRSP, Compustat)
-    + [WRDS User Guide](@ref) — download and merge CRSP/Compustat data
-    + [Transitioning to the new CRSP file format](@ref) — SIZ to CIZ migration
+`FinanceRoutines.jl` is in the [`loulouJL`](https://github.com/LouLouLibs/loulouJL) registry:
 
-  - Fama-French factors
-    + `import_FF3()` — 3-factor model (market, size, value)
-    + `import_FF5()` — 5-factor model (adds profitability, investment)
-    + `import_FF_momentum()` — momentum factor
-    + All support `:daily`, `:monthly`, `:annual` frequencies
-
-  - Treasury yield curves
-    + [Import Yield Curve Data](@ref) — GSW parameters, yields, prices, bond returns
-
-  - Federal Reserve Financial Accounts (Z.1, flow of funds)
-    + [Z.1 Financial Accounts (Flow of Funds)](@ref) — sector balance sheets, flows and holdings, by release
-
-  - Portfolio analytics
-    + `calculate_portfolio_returns` — equal/value-weighted returns with optional grouping
-    + `calculate_rolling_betas` — rolling window factor regressions
-    + `event_study` — CARs and BHARs with market-adjusted, market model, or mean-adjusted methods (experimental)
-    + `diagnose` — missing rates, duplicates, suspicious values
-
-  - Demos
-    + [Estimating Stock Betas](@ref) — unconditional and rolling betas
-    + [Advanced WRDS](@ref) — custom Postgres queries
-
-## Other Resources
-
-There are multiple online resources on using the WRDS Postgres database and build the standard finance and accounting datasets:
-  
-  - Ian D. Gow and Tony Ding: *"Empirical Research in Accounting: Tools and Methods"*; available [here](https://iangow.github.io/far_book/)
-  - Chen, Andrew Y. and Tom Zimmermann: *"Open Source Cross-Sectional Asset Pricing"*; 2022, 27:2; available [here](https://www.openassetpricing.com/code/)
-  - Christoph Scheuch, Stefan Voigt, Patrick Weiss: *"Tidy Finance with R"*; 2023; Chapman & Hall; available [here](https://www.tidy-finance.org/r/)
-
-
-
-## Index
-
-```@index
 ```
+pkg> registry add https://github.com/LouLouLibs/loulouJL
+pkg> add FinanceRoutines
+```
+
+Questions and bugs: [GitHub issues](https://github.com/LouLouLibs/FinanceRoutines.jl/issues).

@@ -1,20 +1,34 @@
-# WRDS User Guide
+# CRSP and Compustat
+
+The WRDS imports read CRSP and Compustat from the WRDS Postgres server and return them as
+`DataFrame`s, with the conventions of the rest of the package: a `datem` column for monthly data,
+decimal returns, `missing` for missing values. They need a WRDS subscription; the code on this page
+is not run when this site is built.
+
+```@setup wrds
+using FinanceRoutines
+include(pkgdir(FinanceRoutines, "docs", "figtheme.jl"))
+```
+
+```@example wrds
+committed_figure("crsp_universe", "../assets"; alt = "Number of US common stocks and their total market value in CRSP since 1926") # hide
+```
 
 
 ## Opening a WRDS connection
 
-Since we are about to download data from CRSP we set up a connection with our WRDS credentials
+Every connection sends a Duo push, so open one and reuse it (see
+[Getting started](getting_started.md) for credentials and `with_wrds_connection`):
+
 ```julia
-using FinanceRoutines
-using DataFrames, Dates
-using FixedEffectModels # for regressions
-wrds_conn = FinanceRoutines.open_wrds_pg()
-const date_init = Date("2010-01-01")
+using FinanceRoutines, DataFrames, Dates
+
+wrds_conn = open_wrds_pg()
+date_init = Date("2010-01-01")
 ```
 
 
 ## Download the monthly stock file from CRSP
-
 
 Import the monthly stock file
 ```julia
@@ -111,7 +125,7 @@ build_Funda!(df_funda);
 ## Merge both files CRSP MSF and Compustat Funda
 
 ```julia
-df_linktable = FinanceRoutines.import_ccm_link(wrds_conn)
+df_linktable = import_ccm_link(wrds_conn)
 df_msf = add_gvkey_to_msf(df_linktable, df_msf) # add gvkey to the monthly stock file
 # merge without look-ahead (Fama-French timing): accounting data for the fiscal year ending in
 # calendar year t is matched to returns from July of t+1 to June of t+2

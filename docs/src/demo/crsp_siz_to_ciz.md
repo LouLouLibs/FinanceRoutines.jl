@@ -1,18 +1,22 @@
-# Transitioning to the new CRSP file format
+# From SIZ to CIZ
 
-CRSP is changing the way they disseminate price data.
-This is mostly relevant for the daily and monthly stock price data.
+CRSP has replaced its legacy stock files, `SIZ` (CRSP 1.0), with a new format, `CIZ` (CRSP 2.0).
+The new files rename tables and variables, split the share code into several flags, and define the
+delisting return differently.
 
-General information and code examples are available on [WRDS Website](https://wrds-www.wharton.upenn.edu/pages/support/manuals-and-overviews/crsp/stocks-and-indices/crsp-stock-and-indexes-version-2/).
-I try to provide a short guide about how I went about converting some of the most basic crsp filters to the new format.
-Note that the legacy files are named `SIZ` (CRSP 1.0) and the new file format is `CIZ` (CRSP 2.0). 
+`FinanceRoutines.jl` reads both: [`import_MSF`](@ref) and [`build_MSF!`](@ref) for SIZ,
+[`import_MSF_v2`](@ref) and [`build_MSF_v2!`](@ref) for CIZ. This page shows how the usual SIZ
+filters translate to CIZ, and how the two versions of a return compare. WRDS has its own
+[guide](https://wrds-www.wharton.upenn.edu/pages/support/manuals-and-overviews/crsp/stocks-and-indices/crsp-stock-and-indexes-version-2/)
+and [FAQ](https://wrds-www.wharton.upenn.edu/pages/support/manuals-and-overviews/crsp/stocks-and-indices/crsp-stock-and-indexes-version-2/crsp-ciz-faq/).
+The code needs a WRDS account and is not run when this site is built. It uses
+[DataPipes.jl](https://github.com/JuliaAPlavin/DataPipes.jl) and
+[DataFramesMeta.jl](https://github.com/JuliaData/DataFramesMeta.jl), which are not dependencies of
+the package: add them to your own environment.
 
-WRDS has excellent guides, and what follows is mainly for my reference and how we would do this simply in julia.
-[crsp-ciz-faq](https://wrds-www.wharton.upenn.edu/pages/support/manuals-and-overviews/crsp/stocks-and-indices/crsp-stock-and-indexes-version-2/crsp-ciz-faq/)
+## Mapping tables
 
-## Getting mapping tables from old to new formats
-First, I am going to reference the main mapping and metadata tables that allow to quickly convert old code into modern one.
-These tables are available from the WRDS postgres server
+CRSP publishes tables that map the old items to the new ones, and describe each flag:
 
 ```julia
 using FinanceRoutines
@@ -20,7 +24,7 @@ using DataPipes, DataFrames, DataFramesMeta, Dates
 import LibPQ: LibPQ.execute, LibPQ.Connection # to connect directly to the server
 import Tables: columntable
 
-wrds_conn = FinanceRoutines.open_wrds_pg(); # open a wrds connection with credentials
+wrds_conn = open_wrds_pg(); # open a wrds connection with credentials
 see(df) = show(df, allcols=true, allrows=true, truncate=0) # to view df without column truncation
 ```
 
@@ -44,27 +48,19 @@ stock_info_hist = read_crsp(wrds_conn, "SELECT * FROM crsp.stksecurityinfohist")
 
 ## Datasets
 
-I do not fully understand the difference between `stkmthsecuritydata` and `msf_v2` dataset (first is underlying data, second is somehow merged)
-
-In one of the transition slides, there is a dataset mapping from `SIZ` to `CIZ` and the final datasets `DSF_V2` and `MSF_V2`. 
+CRSP's tables and their WRDS versions (`msf_v2` and `dsf_v2` add security information to
+`stkmthsecuritydata` and `stkdlysecuritydata`; compare their columns below):
 
 | Old File Format: MSF 1.0 or **SIZ** | New File Format: MSF 2.0 **CIZ** | **WRDS**         |
-|-------------------------------------|----------------------------------|------------------|
 | `DSF`                               | `stkDlySecurityData`             | `DSF_V2`         |
 | `MSF`                               | `stkMthSecurityData`             | `MSF_V2`         |
-| ` `                                 |                                  |                  |
 | `StockNames`                        | `stkSecurityInfoHist`            | `StockNames_V2`  |
 | `DSE`                               | `stkDelists`                     |                  |
 | `MSE`                               | `stkDistributions`               |                  |
-| ` `                                 |                                  |                  |
 | `DSI`                               | `indDlySeriesData`(`_ind`)       |                  |
 | `MSI`                               | `indMthSeriesData`(`_ind`)       |                  |
-|-------------------------------------|----------------------------------|------------------|
 
-
-
-
-### Main Stock Files
+### Main stock files
 
 ```julia
 postgre_query = """
@@ -83,7 +79,7 @@ stkmthsecuritydata = execute(wrds_conn, postgre_query) |> columntable |> DataFra
 setdiff(names(msf_v2), names(stkmthsecuritydata))
 ```
 
-### Information on Stocks
+### Security information
 
 ```julia
 postgre_query = "SELECT * FROM crsp.stkSecurityInfoHist"
@@ -95,7 +91,7 @@ names(stksecurityinfohist)
 names(stocknames_v2)
 ```
 
-### Index Files
+### Index files
 
 ```julia
 indmthseriesdata = execute(wrds_conn, "SELECT * FROM crsp.indmthseriesdata") |> DataFrame
@@ -106,13 +102,9 @@ indfamilyinfohdr = execute(wrds_conn, "SELECT * FROM crsp.IndFamilyInfoHdr") |> 
 stkindmembership = execute(wrds_conn, "SELECT * FROM crsp.stkindmembership_ind") |> DataFrame |> see
 ```
 
+## Standard filters
 
-
-
-
-## Standard Filters
-
-### CRSP Share Codes Filters
+### Share codes
 It is standard to impose in the legacy file that the share codes is either `10` or `11`. 
 For transparency, CRSP replaced the variable `SHRCD` with multiple flags that convey the information more clearly. 
 
@@ -172,8 +164,11 @@ stock_info_hist_subset = @rsubset(stock_info_hist,
 There still seems to be some discrepancy in the mapping.
 If we do not want to worry, we simply use the [CRSP cross reference guide](https://www.crsp.org/wp-content/uploads/guides/CRSP_Cross_Reference_Guide_1.0_to_2.0.pdf) which leads us to this [mapping table](https://www.crsp.org/wp-content/uploads/ShareCode.html).
 
+`import_MSF_v2(...; common_stock_only = true)`, the default, is stricter than the filter above: it
+keeps `sharetype == "NS"` only, and adds the exchange and trading-status conditions of the next
+section.
 
-### Exchange Filters
+### Exchanges
 The legacy filters set the exchange code variable to `1`, `2`, or `3` (respectively for NYSE, ASE, or Nasdaq).
 There is almost a direct mapping for exchange filters, though it also relies on two flag variables `conditionaltype` and `TradingStatusFlg` to account for halted or suspended trading (which were previously `-1` and `-2`).
 Thus new version of the filter would read:
@@ -189,12 +184,6 @@ stock_info_hist_subset = @rsubset(stock_info_hist,
 get_info_flag("conditionaltype") |> see
 get_info_flag("TradingStatusFlg") |> see
 ```
-
-
-
-
-
-
 
 ## Delisting returns
 
@@ -245,7 +234,7 @@ but matches CIZ `stkdelists.delret` only 25.4% of the time. They are different q
 ### Matching the legacy results
 
 ```julia
-const dr = (Date("2000-01-01"), Date("2002-01-01"))
+dr = (Date("2000-01-01"), Date("2002-01-01"))
 
 df_siz = import_MSF(wrds_conn; date_range = dr)
 build_MSF!(df_siz)                     # adds :ret_adj
@@ -279,6 +268,7 @@ build_MSF_v2!(df_ciz; missing_delisting_return = -0.55)
 Audit where the two versions disagree:
 
 ```julia
+using Statistics
 cmp = innerjoin(
     select(df_siz, :permno, :datem, :ret_adj),
     select(df_ciz, :permno, :datem, :mthret_adj, :mthret_adj_src),
