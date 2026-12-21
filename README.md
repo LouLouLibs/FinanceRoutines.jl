@@ -1,7 +1,7 @@
 <div align="center">
 
 <h1>FinanceRoutines.jl</h1>
-<h3>Academic finance data in Julia: CRSP, Compustat, Fama-French factors, the Treasury yield curve and the Fed's Financial Accounts, as tidy DataFrames</h3>
+<p>Download and organize data for empirical finance research in Julia: CRSP, Compustat, Fama-French factors, the Treasury yield curve and the Federal Reserve's Financial Accounts.</p>
 
 [![CI](https://github.com/LouLouLibs/FinanceRoutines.jl/actions/workflows/CI.yml/badge.svg)](https://github.com/LouLouLibs/FinanceRoutines.jl/actions/workflows/CI.yml)
 [![codecov](https://codecov.io/gh/LouLouLibs/FinanceRoutines.jl/graph/badge.svg?token=A6IYNO17NK)](https://codecov.io/gh/LouLouLibs/FinanceRoutines.jl)

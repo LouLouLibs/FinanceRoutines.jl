@@ -15,7 +15,8 @@ Three stocks over four months, with errors put in on purpose:
 ```@example diag
 df = DataFrame(
     permno = [fill(10001, 4); fill(10002, 4); fill(10003, 5)],
-    datem  = MonthlyDate(2024, 1) .+ Month.([0, 1, 2, 3,  0, 1, 2, 3,  0, 1, 2, 2, 3]),
+    datem  = MonthlyDate(2024, 1) .+
+             Month.([0, 1, 2, 3,  0, 1, 2, 3,  0, 1, 2, 2, 3]),
     ret    = [0.02, -0.01, missing, 0.01,  0.05, 25.0, -0.02, 0.04,
               -0.03, 0.08, -1.5, -1.5, 0.10],
     prc    = [41.2, 40.8, missing, 41.2,  12.5, 15.0, 14.7, -15.1,
@@ -107,7 +108,7 @@ detected:
 
 ```@example diag
 funda = DataFrame(gvkey = ["001004", "001004", "001045"],
-                  datadate = [Date(2023, 5, 31), Date(2023, 5, 31), Date(2023, 12, 31)],
+                  datadate = Date.(2023, [5, 5, 12], [31, 31, 31]),
                   at = [2771.0, 2771.0, missing])
 report = diagnose(funda; id_col = :gvkey)
 (report[:duplicate_keys], report[:missing_rates][:at])
@@ -126,7 +127,8 @@ run when this site is built. The CIZ column names are detected:
 using FinanceRoutines, Dates
 
 wrds_conn = open_wrds_pg()
-msf = import_MSF_v2(wrds_conn; date_range = (Date("2020-01-01"), Date("2022-12-31")))
+date_range = (Date("2020-01-01"), Date("2022-12-31"))
+msf = import_MSF_v2(wrds_conn; date_range)
 report = diagnose(msf)            # permno, mthcaldt, mthret, mthprc
 report[:suspicious_values]
 ```

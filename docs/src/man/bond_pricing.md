@@ -78,7 +78,8 @@ principal.
 
 ```@example bond
 prices = 60:0.5:150
-curve = (price = collect(prices), yield = [bond_yield(p, 100, 0.05, 10, 2) for p in prices])
+curve = (price = collect(prices),
+         yield = [bond_yield(p, 100, 0.05, 10, 2) for p in prices])
 extrema(curve.yield)
 ```
 
@@ -87,7 +88,8 @@ in yield it implies:
 
 ```@example bond
 h = 0.01
-slope = 2h / (bond_yield(100 + h, 100, 0.05, 10, 2) - bond_yield(100 - h, 100, 0.05, 10, 2))
+yield_at(p) = bond_yield(p, 100, 0.05, 10, 2)
+slope = 2h / (yield_at(100 + h) - yield_at(100 - h))
 modified_duration = -slope / 100
 ```
 
@@ -129,8 +131,8 @@ different yields:
 
 ```@example bond
 settle, mature = Date(2024, 3, 1), Date(2029, 7, 15)
-[(basis = b, yield = bond_yield_excel(settle, mature, 0.045, 98.5, 100.0; basis = b))
- for b in 0:4]
+excel_yield(b) = bond_yield_excel(settle, mature, 0.045, 98.5, 100.0; basis = b)
+[(basis = b, yield = excel_yield(b)) for b in 0:4]
 ```
 
 `frequency` must be 1, 2 or 4; the coupon rate must be zero or positive; settlement must come
@@ -143,7 +145,8 @@ When the day count gives the same fraction of a period, the two functions agree.
 two 30/360 months after the last coupon, so 9 years and 10 months remain:
 
 ```@example bond
-(excel = bond_yield_excel(Date(2024, 3, 15), Date(2034, 1, 15), 0.05, 95.0, 100.0),
+(excel = bond_yield_excel(Date(2024, 3, 15), Date(2034, 1, 15),
+                          0.05, 95.0, 100.0),
  years = bond_yield(95.0, 100, 0.05, 10 - 2 / 12, 2))
 ```
 
@@ -151,6 +154,7 @@ They differ in the last coupon period. There Excel uses simple interest, while `
 compounding:
 
 ```@example bond
-(excel = bond_yield_excel(Date(2024, 1, 15), Date(2024, 4, 15), 0.04, 99.5, 100.0),
+(excel = bond_yield_excel(Date(2024, 1, 15), Date(2024, 4, 15),
+                          0.04, 99.5, 100.0),
  years = bond_yield(99.5, 100, 0.04, 0.25, 2))
 ```

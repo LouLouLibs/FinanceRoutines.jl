@@ -60,9 +60,9 @@ the market, plus noise with a standard deviation of 1%:
 ```@example es
 rng = Xoshiro(1)
 betas = (10001 => 0.6, 10002 => 0.9, 10003 => 1.2, 10004 => 1.5)
-returns = vcat([DataFrame(permno = p, date = ff.date, mkt = ff.mkt,
-                          ret = 0.0002 .+ b .* ff.mkt .+ 0.01 .* randn(rng, nrow(ff)))
-                for (p, b) in betas]...)
+stock(p, b) = DataFrame(permno = p, date = ff.date, mkt = ff.mkt,
+    ret = 0.0002 .+ b .* ff.mkt .+ 0.01 .* randn(rng, nrow(ff)))
+returns = vcat([stock(p, b) for (p, b) in betas]...)
 first(returns, 3)
 ```
 
@@ -72,11 +72,14 @@ window, where its jump would distort the benchmark. On each event day the stock 
 
 ```@example es
 events = DataFrame(permno = Int[], event_date = Date[])
-for (j, (p, _)) in enumerate(betas), i in (300 + 75 * (j - 1)):300:(nrow(ff) - 20)
-    push!(events, (p, ff.date[i]))
+for (j, (p, _)) in enumerate(betas)
+    for i in (300 + 75 * (j - 1)):300:(nrow(ff) - 20)
+        push!(events, (p, ff.date[i]))
+    end
 end
 for e in eachrow(events)
-    returns.ret[(returns.permno .== e.permno) .& (returns.date .== e.event_date)] .+= 0.04
+    day = (returns.permno .== e.permno) .& (returns.date .== e.event_date)
+    returns.ret[day] .+= 0.04
 end
 nrow(events)
 ```
@@ -105,10 +108,12 @@ each `car` is noise. Over the 80 events, the three models give:
 
 ```@example es
 models = [:market_adjusted, :market_model, :mean_adjusted]
-by_model(m) = insertcols(event_study(events, returns; event_window = (-5, 5), model = m),
-                         :model => m)
+by_model(m) = insertcols(
+    event_study(events, returns; event_window = (-5, 5), model = m),
+    :model => m)
 all_res = vcat(by_model.(models)...)
-combine(groupby(all_res, :model), :car => mean => :mean_car, :car => std => :sd_car)
+combine(groupby(all_res, :model),
+        :car => mean => :mean_car, :car => std => :sd_car)
 ```
 
 All three find about 4% on average. They differ in how much market noise they leave in each CAR:
@@ -132,7 +137,9 @@ estimation window stays the same, so the benchmark does not change:
 
 ```@example es
 path = DataFrame(map(-10:10) do k
-    car = event_study(events, returns; event_window = (-10, k), model = :market_model).car
+    window = (-10, k)
+    car = event_study(events, returns; event_window = window,
+                      model = :market_model).car
     (day = k, mean_car = mean(car), se = std(car) / sqrt(length(car)))
 end)
 path[9:13, :]
@@ -164,7 +171,8 @@ measured by it but not by the market model:
 
 ```@example es
 early = DataFrame(permno = 10001, event_date = ff.date[100])
-early_by_model(m) = insertcols(event_study(early, returns; model = m), :model => m)
+early_by_model(m) =
+    insertcols(event_study(early, returns; model = m), :model => m)
 vcat(early_by_model(:market_adjusted), early_by_model(:market_model))
 ```
 
@@ -182,7 +190,8 @@ run when this site is built.
 using FinanceRoutines, DataFrames, DataFramesMeta, DataPipes, Dates
 
 wrds_conn = open_wrds_pg()
-dsf = import_DSF_v2(wrds_conn; date_range = (Date("2009-01-01"), Date("2011-12-31")))
+date_range = (Date("2009-01-01"), Date("2011-12-31"))
+dsf = import_DSF_v2(wrds_conn; date_range)
 ff = @transform(import_FF3(frequency = :daily), :mkt = (:mktrf .+ :rf) ./ 100)
 
 returns = @p dsf |>

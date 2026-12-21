@@ -21,7 +21,8 @@ df = DataFrame(
                0.05,  0.00, -0.02,    0.04,
               -0.03,  0.08,  missing, 0.10,
                0.01,  0.12, -0.05,    0.06],
-    mktcap = [900.0, 890, 917, 926,  600, 600, 588, 612,  50, 54, 54, 59,  40, 45, 43, 45],
+    mktcap = [900.0, 890, 917, 926,  600, 600, 588, 612,
+              50, 54, 54, 59,  40, 45, 43, 45],
 )
 first(df, 5)
 ```
@@ -33,7 +34,8 @@ upward. Lag the market cap within each stock first:
 
 ```@example port
 sort!(df, [:permno, :datem])
-transform!(groupby(df, :permno), :mktcap => (m -> [missing; m[1:end-1]]) => :lag_mktcap)
+lag(m) = [missing; m[1:end-1]]
+transform!(groupby(df, :permno), :mktcap => lag => :lag_mktcap)
 first(df, 5)
 ```
 
@@ -56,7 +58,8 @@ average rather than counting as zero.
 `ArgumentError`:
 
 ```@example port
-calculate_portfolio_returns(df, :ret, :datem; weighting = :value, weight_col = :lag_mktcap)
+calculate_portfolio_returns(df, :ret, :datem;
+                            weighting = :value, weight_col = :lag_mktcap)
 ```
 
 January is `missing`: no stock has a lagged market cap in the first month of the sample. A stock
@@ -100,7 +103,8 @@ compute. [`build_MSF_v2!`](@ref) adds `mthret_adj`, the return with delisting re
 using FinanceRoutines, DataFrames, DataFramesMeta, DataPipes, Dates, Statistics
 
 wrds_conn = open_wrds_pg()
-msf = import_MSF_v2(wrds_conn; date_range = (Date("2000-01-01"), Date("2024-12-31")))
+date_range = (Date("2000-01-01"), Date("2024-12-31"))
+msf = import_MSF_v2(wrds_conn; date_range)
 build_MSF_v2!(msf)
 
 # the CRSP value-weighted market
@@ -115,7 +119,7 @@ size_vw = @p msf |>
     @transform(__, :size_tercile = tercile(:mthprevcap)) |>
     calculate_portfolio_returns(__, :mthret_adj, :datem;
         weighting = :value, weight_col = :mthprevcap, groups = :size_tercile) |>
-    sort(__, [:datem, :size_tercile])     # rows come in the order groups first appear
+    sort(__, [:datem, :size_tercile])  # combine keeps first-appearance order
 ```
 
 DataFramesMeta (`@transform`) and DataPipes (`@p`) are not dependencies of `FinanceRoutines.jl`:

@@ -49,7 +49,7 @@ end
 ## Download
 
 ```@example ff
-ff3 = import_FF3()          # market, size, value and the risk-free rate, monthly
+ff3 = import_FF3()          # market, size, value, risk-free rate; monthly
 last(ff3, 3)
 ```
 
@@ -125,7 +125,8 @@ for most of the decade after 2007, and momentum crashed when the market rebounde
 window = 120                              # months
 for c in (:mktrf, :smb, :hml, :mom)
     f[!, Symbol(c, :_premium)] =
-        [i < window ? missing : 12 * mean(f[i-window+1:i, c]) for i in 1:nrow(f)]
+        [i < window ? missing : 12 * mean(f[i-window+1:i, c])
+         for i in 1:nrow(f)]
 end
 select(f, :datem, r"_premium") |> last
 ```

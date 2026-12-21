@@ -37,7 +37,8 @@ bond = combine(groupby(dropmissing(gsw, :BETA0), :datem), last)  # month-ends
 filter!(row -> Date(1971, 8, 1) <= row.date < firstdayofmonth(today()), bond)
 gsw_add_returns!(bond, 10; frequency = :monthly, return_type = :arithmetic)
 
-d = innerjoin(dropmissing(select(bond, :datem, :ret_10y_monthly)), ff, on = :datem)
+bond = dropmissing(select(bond, :datem, :ret_10y_monthly))
+d = innerjoin(bond, ff, on = :datem)
 sort!(d, :datem)
 d.bond_excess = d.ret_10y_monthly .- d.rf ./ 100      # factors are in percent
 d.market_excess = d.mktrf ./ 100
@@ -76,11 +77,13 @@ using FixedEffectModels   # for regressions
 import Statistics: mean, median
 
 wrds_conn = open_wrds_pg()
-df_msf_raw = import_MSF_v2(wrds_conn; date_range = (Date("1990-01-01"), Dates.today()))
+date_range = (Date("1990-01-01"), Dates.today())
+df_msf_raw = import_MSF_v2(wrds_conn; date_range)
 
 # Fama-French factors are in percent: convert to decimals, like CRSP returns
 df_FF3 = import_FF3()
-transform!(df_FF3, [:mktrf, :smb, :hml, :rf] .=> ByRow(x -> x / 100), renamecols = false)
+transform!(df_FF3, [:mktrf, :smb, :hml, :rf] .=> ByRow(x -> x / 100);
+           renamecols = false)
 
 df_msf = select(df_msf_raw, :permno, :mthcaldt => :date, :datem,
     [:mthret, :mthcap] .=> ByRow(passmissing(Float64)) .=> [:ret, :mthcap])
@@ -104,7 +107,8 @@ df_capm = @p df_msf |>
 Rolling three-factor betas, over 60 months with at least 36 observations:
 
 ```julia
-insertcols!(df_msf, :a => missing, :bMKT => missing, :bSMB => missing, :bHML => missing)
+insertcols!(df_msf, :a => missing, :bMKT => missing, :bSMB => missing,
+            :bHML => missing)
 for subdf in groupby(df_msf, :permno)
     X = [ones(nrow(subdf)) subdf.mktrf subdf.smb subdf.hml]
     β = calculate_rolling_betas(X, subdf.ret_rf; window = 60, min_data = 36)

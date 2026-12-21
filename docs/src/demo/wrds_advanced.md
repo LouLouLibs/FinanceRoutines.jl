@@ -54,8 +54,8 @@ interval. Joining on `permno` alone repeats every month once per name the securi
 
 ```julia
 postgre_query = """
-SELECT msf.cusip, msf.permno, msf.mthcaldt, msf.mthprc, msf.mthret, msf.mthvol, msf.shrout,
-       msf.siccd, stkinfo.issuernm
+SELECT msf.cusip, msf.permno, msf.mthcaldt, msf.mthprc, msf.mthret,
+       msf.mthvol, msf.shrout, msf.siccd, stkinfo.issuernm
 FROM crsp.msf_v2 AS msf
 INNER JOIN crsp.stksecurityinfohist AS stkinfo
    ON msf.permno = stkinfo.permno

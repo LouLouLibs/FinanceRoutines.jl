@@ -339,11 +339,67 @@ mjx-container svg path {
    FinanceRoutines.jl (everything above is the DocumenterVitepress 0.3.10 template, unchanged)
    Figures come in a light and a dark version (docs/figtheme.jl); show the one for the theme.
    ------------------------------------------------------------------------------------------------ */
-.fr-figure { margin: 1.5rem 0; }
+.fr-figure { margin: 1rem 0; max-width: 780px; }
 .fr-figure img { display: block; width: 100%; height: auto; }
 .fr-figure .fr-dark { display: none; }
 .dark .fr-figure .fr-light { display: none; }
 .dark .fr-figure .fr-dark { display: block; }
 .fr-figure figcaption { font-size: 0.85rem; color: var(--vp-c-text-2); margin-top: 0.4rem; }
-/* On the home page the content is wide: keep the figure at reading size. */
-.VPHome .fr-figure { max-width: 760px; margin: 1.5rem auto; }
+
+/* Denser layout: a wider text column, less padding, tighter spacing. VitePress scopes its layout
+   styles to its components, so the width rules need !important. */
+:root {
+  --vp-sidebar-width: 248px;
+  --vp-code-line-height: 1.5;
+  --vp-code-font-size: 0.85em;
+}
+@media (min-width: 960px) {
+  .VPDoc { padding: 24px 24px 0 !important; }
+  .VPDoc .content { padding: 0 24px 64px !important; }
+}
+.VPDoc.has-aside .content-container { max-width: 860px !important; }
+.VPDoc:not(.has-sidebar) .content { max-width: 900px !important; }
+.VPDoc .aside { padding-left: 20px !important; max-width: 224px !important; }
+
+.vp-doc { font-size: 15px; }
+.vp-doc p, .vp-doc summary { margin: 10px 0; }
+.vp-doc p, .vp-doc li { line-height: 1.6; }
+.vp-doc ul, .vp-doc ol { margin: 10px 0; }
+.vp-doc li + li { margin-top: 2px; }
+.vp-doc h1 { font-size: 26px; line-height: 34px; }
+.vp-doc h2 { margin: 32px 0 10px; padding-top: 16px; font-size: 21px; line-height: 28px; }
+.vp-doc h2 .header-anchor { top: 16px; }
+.vp-doc h3 { margin: 22px 0 0; font-size: 17px; line-height: 24px; }
+.vp-doc h4 { margin: 18px 0 0; font-size: 15px; }
+.vp-doc table { margin: 12px 0; }
+.vp-doc th, .vp-doc td { padding: 4px 10px; font-size: 13.5px; }
+.vp-doc [class*='language-'] pre { padding: 10px 0; }
+.vp-doc [class*='language-'] code { padding: 0 16px; }
+.vp-doc .custom-block { margin: 12px 0; padding: 8px 14px; }
+.vp-doc .custom-block p { margin: 6px 0; }
+@media (min-width: 640px) {
+  .vp-doc div[class*='language-'], .vp-block { margin: 10px 0; }
+}
+
+/* The page outline sits in the left sidebar, under the current page (theme/index.ts), so the right
+   column is not used and the text takes its width. */
+.VPDoc .aside { display: none !important; }
+.VPDoc.has-aside .content-container { max-width: 900px !important; }
+.fr-outline {
+  list-style: none;
+  margin: 2px 0 8px 2px;
+  padding: 0 0 0 10px;
+  border-left: 1px solid var(--vp-c-divider);
+}
+.fr-outline li { margin: 0; }
+.fr-outline a {
+  display: block;
+  padding: 2px 0;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--vp-c-text-2);
+  transition: color 0.2s;
+}
+.fr-outline .fr-outline-h3 a { padding-left: 10px; font-size: 12.5px; }
+.fr-outline a:hover { color: var(--vp-c-text-1); }
+.fr-outline a.active { color: var(--vp-c-brand-1); font-weight: 500; }

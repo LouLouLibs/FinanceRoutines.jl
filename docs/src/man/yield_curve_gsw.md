@@ -73,7 +73,7 @@ end
 ## Download the parameters
 
 ```@example gsw
-published = [:SVENY01, :SVENY05, :SVENY10, :SVENY30]     # the Fed's own zero yields
+published = [:SVENY01, :SVENY05, :SVENY10, :SVENY30]  # the Fed's zero yields
 df = import_gsw_parameters(additional_variables = published)
 last(df, 3)
 ```
@@ -89,8 +89,8 @@ afterwards, pass `path`:
 url = "https://www.federalreserve.gov/data/yield-curve-tables/feds200628.csv"
 download(url, "feds200628.csv")
 
-df = import_gsw_parameters(path = "feds200628.csv",
-                           date_range = (Date("2000-01-01"), Date("2024-12-31")))
+date_range = (Date("2000-01-01"), Date("2024-12-31"))
+df = import_gsw_parameters(path = "feds200628.csv", date_range = date_range)
 ```
 
 
@@ -122,9 +122,9 @@ Before those dates, a computed yield is an extrapolation. To plot only what the 
 each maturity with the Fed's own series:
 
 ```@example gsw
-for (k, published) in ((1, :SVENY01), (5, :SVENY05), (10, :SVENY10), (30, :SVENY30))
+for (k, code) in zip((1, 5, 10, 30), published)
     col = Symbol("yield_$(k)y")
-    unpublished = ismissing.(monthend[!, published])
+    unpublished = ismissing.(monthend[!, code])
     monthend[!, col] = ifelse.(unpublished, missing, monthend[!, col])
 end
 nothing # hide
@@ -147,7 +147,8 @@ dates = [Date(1981, 9, 30), Date(2000, 1, 31), Date(2008, 12, 31),
 curves = map(dates) do d
     row = monthend[findfirst(==(d), monthend.date), :]
     longest = ismissing(row.SVENY30) ? 20 : 30     # 1981: nothing past 20 years
-    curve = gsw_curve_snapshot(GSWParameters(row); maturities = 0.25:0.25:longest)
+    maturities = 0.25:0.25:longest
+    curve = gsw_curve_snapshot(GSWParameters(row); maturities)
     Dates.format(d, "u yyyy") => curve
 end
 last(curves)[2] |> c -> c[in.(c.maturity, Ref([1, 2, 5, 10, 30])), :]
@@ -167,7 +168,7 @@ A zero-coupon bond's return between two dates comes from its price change: the b
 curve moves. `gsw_add_returns!` computes it for a constant maturity:
 
 ```@example gsw
-r = filter(row -> row.date >= Date(1971, 8, 1), monthend)  # 10-year: from Aug 1971
+r = filter(row -> row.date >= Date(1971, 8, 1), monthend)  # 10y from Aug 1971
 gsw_add_returns!(r, 1; frequency = :monthly, return_type = :arithmetic)
 gsw_add_returns!(r, 10; frequency = :monthly, return_type = :arithmetic)
 select(r, :date, :ret_1y_monthly, :ret_10y_monthly) |> last
@@ -183,7 +184,7 @@ each month for a new 10-year zero (constant maturity). It is not the same as buy
 holding it until it matures.
 
 ```@example gsw
-r = r[2:end, :]                                    # the first month has no return
+r = r[2:end, :]                           # the first month has no return
 r.growth_1y = cumprod(1 .+ r.ret_1y_monthly)
 r.growth_10y = cumprod(1 .+ r.ret_10y_monthly)
 r.drawdown_10y = r.growth_10y ./ accumulate(max, r.growth_10y) .- 1
