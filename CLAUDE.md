@@ -26,7 +26,8 @@ Fed Z.1 Financial Accounts, bond pricing).
 
 - CI: the offline suites run on every pull request and push to `main` (free, Julia 1.10 and latest);
   the WRDS suite runs only on `v*` tags, on the latest Julia (one Duo push per release)
-- Add `[skip ci]` to commit messages when changes don't affect code (docs, README, CLAUDE.md, comments, etc.)
+- Add `[skip ci]` to commit messages when changes don't affect code (docs, README, CLAUDE.md, comments, etc.),
+  except on a docs branch whose pull request preview you need: `[skip ci]` also skips the Documentation workflow
 
 ## Testing
 
@@ -46,3 +47,15 @@ julia --project=. -e 'using Pkg; Pkg.test()'
 - Skip downloads of public data (Ken French, GSW, Z.1): `FINANCEROUTINES_TEST_NETWORK=false`
 - `Z1` runs offline on excerpts of real releases in `test/fixtures/z1/` (`make_fixtures.jl` cuts them)
 - Run selected suites: `Pkg.test(test_args=["Yields", "betas"])`
+
+## Docs
+
+- Built with DocumenterVitepress (VitePress); Julia 1.11+ for the docs environment (`[sources]`)
+- Build: `julia --project=docs docs/make.jl` (about a minute; downloads FF, GSW and Z.1 for the figures).
+  The site lands in `docs/build/1`; preview with `python3 -m http.server -d docs/build/1` or LiveServer
+  (not in the docs environment)
+- Figures: `docs/figtheme.jl` (`figure(name; alt) do fig, mode, colors, ink ... end`) saves light and dark
+  SVGs next to the page and returns Markdown, so VitePress bundles them. HTML output would not be bundled
+- WRDS figure: `docs/scripts/wrds_figure.jl`, run by hand (one Duo push), commits `docs/src/assets/crsp_universe_*.svg`
+- README images: `docs/scripts/readme_images.jl` writes `docs/images/` (no WRDS)
+- Pull requests get a preview at `https://louloulibs.github.io/FinanceRoutines.jl/previews/PR<n>/`
