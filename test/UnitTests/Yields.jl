@@ -4,11 +4,15 @@
     import DataFrames: dropmissing
     import Statistics: mean, std
 
+    # download the Fed's file once and read it from disk in every test below
+    gsw_url = "https://www.federalreserve.gov/data/yield-curve-tables/feds200628.csv"
+    gsw_file = run_network ? FinanceRoutines._fetch(gsw_url) : nothing
+
 
     # Test data import and basic structure
-    @testset "Data Import and Basic Structure" begin
+    run_network && @testset "Data Import and Basic Structure" begin
         # Test with original function name (backward compatibility)
-        df_GSW = import_gsw_parameters(date_range = (Date("1970-01-01"), Date("1989-12-31")),
+        df_GSW = import_gsw_parameters(path=gsw_file, date_range = (Date("1970-01-01"), Date("1989-12-31")),
             additional_variables=[:SVENF05, :SVENF06, :SVENF07, :SVENF99])
         
         @test names(df_GSW) == ["date", "BETA0", "BETA1", "BETA2", "BETA3", "TAU1", "TAU2", "SVENF05", "SVENF06", "SVENF07"]
@@ -17,7 +21,7 @@
         @test all(df_GSW.date .<= Date("1989-12-31"))
         
         # Test date range validation
-        @test_logs (:warn, "starting date posterior to end date ... shuffling them around") match_mode=:any import_gsw_parameters(date_range = (Date("1990-01-01"), Date("1980-01-01")));
+        @test_logs (:warn, "starting date posterior to end date ... shuffling them around") match_mode=:any import_gsw_parameters(path=gsw_file, date_range = (Date("1990-01-01"), Date("1980-01-01")));
         
         # Test missing data handling (-999 flags)
         @test any(ismissing, df_GSW.TAU2)  # Should have some missing τ₂ values in this period
@@ -45,7 +49,7 @@
         @test_throws ArgumentError GSWParameters(5.0, -2.0, 1.5, 0.8, 2.5, -0.5)  # negative τ₂
         
         # Test DataFrame row construction
-        df_GSW = import_gsw_parameters(date_range = (Date("1985-01-01"), Date("1985-01-31")))
+        df_GSW = run_network ? import_gsw_parameters(path=gsw_file, date_range = (Date("1985-01-01"), Date("1985-01-31"))) : DataFrame()
         if nrow(df_GSW) > 0
             params_from_row = GSWParameters(df_GSW[20, :])
             @test params_from_row isa GSWParameters
@@ -128,9 +132,9 @@
     end
 
     # Test DataFrame wrapper functions (original API)
-    @testset "DataFrame Wrappers - Original API Tests" begin
+    run_network && @testset "DataFrame Wrappers - Original API Tests" begin
 
-        df_GSW = import_gsw_parameters(date_range = (Date("1970-01-01"), Date("1989-12-31")))
+        df_GSW = import_gsw_parameters(path=gsw_file, date_range = (Date("1970-01-01"), Date("1989-12-31")))
         
         # Test original functions with new names
         FinanceRoutines.add_yields!(df_GSW, 1.0)
@@ -165,9 +169,9 @@
     end
 
     # Test enhanced DataFrame wrapper functions
-    @testset "DataFrame Wrappers - Enhanced API" begin
+    run_network && @testset "DataFrame Wrappers - Enhanced API" begin
 
-        df_GSW = import_gsw_parameters(date_range = (Date("1980-01-01"), Date("1985-12-31")))
+        df_GSW = import_gsw_parameters(path=gsw_file, date_range = (Date("1980-01-01"), Date("1985-12-31")))
         
         # Test multiple maturities at once
         FinanceRoutines.add_yields!(df_GSW, [0.5, 1, 2, 5, 10])
@@ -391,7 +395,29 @@
         @test ismissing(FinanceRoutines._safe_parse_float(""))
         @test ismissing(FinanceRoutines._safe_parse_float(missing))
         @test FinanceRoutines._safe_parse_float("2.5") ≈ 2.5
-        @test ismissing(FinanceRoutines._safe_parse_float("abc"))
+        @test ismissing(FinanceRoutines._safe_parse_float("NA"))
+        # anything else that is not a number is an error, not a silent missing
+        @test_throws ErrorException FinanceRoutines._safe_parse_float("abc")
+    end
+
+    @testset "Reading a local GSW file (path)" begin
+        dir = mktempdir()
+        f = joinpath(dir, "feds200628.csv")
+        preamble = join(["preamble line $i" for i in 1:9], "\n")
+        header = "Date,BETA0,BETA1,BETA2,BETA3,SVENY10,TAU1,TAU2"
+        rows = ["2020-01-02,5.0,-2.0,1.5,0.8,3.1,2.5,0.5",
+                "2020-01-03,5.1,-2.1,1.4,-999.99,3.2,2.4,NA"]
+        write(f, preamble * "\n" * header * "\n" * join(rows, "\n") * "\n")
+        df = import_gsw_parameters(path=f, additional_variables=[:SVENY10])
+        @test names(df) == ["date", "BETA0", "BETA1", "BETA2", "BETA3", "TAU1", "TAU2", "SVENY10"]
+        @test df.BETA0 == [5.0, 5.1]
+        @test ismissing(df.BETA3[2]) && ismissing(df.TAU2[2])
+        @test df.SVENY10 == [3.1, 3.2]
+        @test nrow(import_gsw_parameters(path=f, date_range=(Date(2020, 1, 3), Date(2020, 1, 31)))) == 1
+        # an unreadable value is an error
+        write(f, preamble * "\n" * header * "\n" * rows[1] * "\n2020-01-03,5.1,oops,1.4,0.8,3.2,2.4,0.5\n")
+        @test_throws ErrorException import_gsw_parameters(path=f)
+        @test_throws ArgumentError import_gsw_parameters(path=joinpath(dir, "absent.csv"))
     end
 
     # GSW zero yields are continuously compounded: P(t) = exp(-y t), and the forward rate is the
@@ -413,8 +439,8 @@
             (10 * gsw_yield(10.0, params) - 9 * gsw_yield(9.0, params)) atol=1e-10
     end
 
-    @testset "Consistency with Fed published SVENY / SVENF" begin
-        df_fed = import_gsw_parameters(date_range=(Date("2023-01-01"), Date("2023-03-31")),
+    run_network && @testset "Consistency with Fed published SVENY / SVENF" begin
+        df_fed = import_gsw_parameters(path=gsw_file, date_range=(Date("2023-01-01"), Date("2023-03-31")),
             additional_variables=[:SVENY10, :SVENF10])
         df_fed = dropmissing(df_fed, [:BETA0, :SVENY10, :SVENF10])
         p = GSWParameters.(eachrow(df_fed))
@@ -541,7 +567,8 @@
 
         # raw GSW file cleaning and validation
         sp = FinanceRoutines._safe_parse_float
-        @test ismissing(sp("")) && ismissing(sp("abc")) && ismissing(sp(-999.99)) && ismissing(sp(nothing))
+        @test ismissing(sp("")) && ismissing(sp("NA")) && ismissing(sp(-999.99)) && ismissing(sp(nothing))
+        @test_throws ErrorException sp("abc")
         @test sp(" 1.5 ") == 1.5 && sp(2) == 2.0
         vd = FinanceRoutines._validate_gsw_data
         @test_throws ArgumentError vd(df[1:0, :])
@@ -572,6 +599,7 @@
         @test y ≈ (1.025 - 0.20) / 0.20 * 2 atol = 1e-8
     end
 
+    isnothing(gsw_file) || rm(gsw_file; force=true)
 end  # @testset "GSW Extended Test Suite"
 
 @testset "Maturity and coupon boundaries" begin

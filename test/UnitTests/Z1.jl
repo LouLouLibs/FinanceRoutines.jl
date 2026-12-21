@@ -250,7 +250,7 @@
     end
 
     # Live: the current release from the Fed (skipped with FINANCEROUTINES_TEST_NETWORK=false)
-    if lowercase(get(ENV, "FINANCEROUTINES_TEST_NETWORK", "true")) != "false"
+    if run_network
         @testset "Current release (network)" begin
             dir = mktempdir()
             live = z1_release(; dir=dir)

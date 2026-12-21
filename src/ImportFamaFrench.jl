@@ -9,19 +9,34 @@
 
 
 # --------------------------------------------------------------------------------------------------
-# Shared helper: download a Ken French zip and extract the CSV entry
+# Shared helper: the text of the CSV inside a Ken French zip, downloaded or read from `path`
 # --------------------------------------------------------------------------------------------------
-function _download_ff_zip(url)
-    http_response = Downloads.download(url)
-    z = ZipFile.Reader(http_response)
-    csv_file = filter(x -> match(r".*csv", lowercase(x.name)) !== nothing, z.files)[1]
-    return (z, csv_file)
+function _ff_csv_text(url::AbstractString, path::Union{Nothing, AbstractString})
+    if !isnothing(path)
+        isfile(path) || throw(ArgumentError("No file at \"$path\""))
+        return _ff_csv_in_zip(path)
+    end
+    file = _fetch(url)
+    try
+        return _ff_csv_in_zip(file)
+    finally
+        rm(file; force=true)
+    end
 end
+
+function _ff_csv_in_zip(file::AbstractString)
+    return _with_zip(file) do reader
+        entries = filter(f -> endswith(lowercase(f.name), ".csv"), reader.files)
+        isempty(entries) && throw(ErrorException("No CSV file inside the zip $file"))
+        read(first(entries), String)
+    end
+end
+# --------------------------------------------------------------------------------------------------
 
 
 # --------------------------------------------------------------------------------------------------
 """
-    import_FF3(;frequency::Symbol=:monthly) -> DataFrame
+    import_FF3(; frequency::Symbol=:monthly, path=nothing) -> DataFrame
 
 Import Fama-French 3-factor model data directly from Ken French's data library.
 
@@ -33,6 +48,8 @@ size factor, value factor, and risk-free rate) at the specified frequency.
   - `:monthly` - Monthly factor returns (default)
   - `:annual` - Annual factor returns
   - `:daily` - Daily factor returns
+- `path`: a zip already downloaded from the data library (the file matching `frequency`: the
+  daily zip for `:daily`, the other one for `:monthly` and `:annual`); read instead of downloading
 
 # Returns
 - `DataFrame`: Fama-French 3-factor data with columns:
@@ -69,12 +86,12 @@ daily_ff = import_FF3(frequency=:daily)
 # Data Source
 Kenneth R. French Data Library: https://mba.tuck.dartmouth.edu/pages/faculty/ken.french/data_library.html
 """
-function import_FF3(;frequency::Symbol=:monthly)
+function import_FF3(; frequency::Symbol=:monthly, path::Union{Nothing, AbstractString}=nothing)
     url_mth_yr = "https://mba.tuck.dartmouth.edu/pages/faculty/ken.french/ftp/F-F_Research_Data_Factors_CSV.zip"
     url_daily  = "https://mba.tuck.dartmouth.edu/pages/faculty/ken.french/ftp/F-F_Research_Data_Factors_daily_CSV.zip"
     col_types  = [String7, Float64, Float64, Float64, Float64]
 
-    return _import_ff_factors(frequency, url_mth_yr, url_daily, col_types,
+    return _import_ff_factors(frequency, url_mth_yr, url_daily, col_types; path=path,
         col_names_monthly = [:datem, :mktrf, :smb, :hml, :rf],
         col_names_annual  = [:datey, :mktrf, :smb, :hml, :rf],
         col_names_daily   = [:date, :mktrf, :smb, :hml, :rf])
@@ -86,38 +103,35 @@ end
 # Shared import logic for FF3/FF5/momentum — handles all three frequencies
 # --------------------------------------------------------------------------------------------------
 function _import_ff_factors(frequency::Symbol, url_mth_yr, url_daily, col_types;
-    col_names_monthly, col_names_annual, col_names_daily)
+    col_names_monthly, col_names_annual, col_names_daily, path=nothing)
+
+    frequency in (:annual, :monthly, :daily) || throw(ArgumentError(
+        "Frequency $frequency not known. Options are :daily, :monthly, or :annual"))
 
     if frequency == :annual
 
-        z, csv_file = _download_ff_zip(url_mth_yr)
-        df = copy(_parse_ff_annual(csv_file, types=col_types, col_names=col_names_annual))
-        close(z)
+        csv_text = _ff_csv_text(url_mth_yr, path)
+        df = _parse_ff_annual(IOBuffer(csv_text), types=col_types, col_names=col_names_annual)
         # the year arrives as a padded string ("  1927"); return it as an Int
         transform!(df, col_names_annual[1] => ByRow(x -> parse(Int, strip(x))) => col_names_annual[1])
         return df
 
     elseif frequency == :monthly
 
-        z, csv_file = _download_ff_zip(url_mth_yr)
-        df = copy(_parse_ff_monthly(csv_file, types=col_types, col_names=col_names_monthly))
-        close(z)
+        csv_text = _ff_csv_text(url_mth_yr, path)
+        df = _parse_ff_monthly(IOBuffer(csv_text), types=col_types, col_names=col_names_monthly)
         transform!(df, col_names_monthly[1] => ByRow(x -> MonthlyDate(x, "yyyymm")) => col_names_monthly[1])
         return df
 
     elseif frequency == :daily
 
-        z, csv_file = _download_ff_zip(url_daily)
-        df = copy(_parse_ff_daily(csv_file, col_names=col_names_daily))
-        close(z)
+        csv_text = _ff_csv_text(url_daily, path)
+        df = _parse_ff_daily(IOBuffer(csv_text), col_names=col_names_daily)
         date_col = col_names_daily[1]
         val_col = col_names_daily[2]
         subset!(df, date_col => ByRow(!ismissing), val_col => ByRow(!ismissing))
         transform!(df, :date => ByRow(x -> Date(string(x), "yyyymmdd")) => :date)
         return df
-
-    else
-        error("Frequency $frequency not known. Options are :daily, :monthly, or :annual")
     end
 end
 # --------------------------------------------------------------------------------------------------
@@ -238,7 +252,7 @@ end
 
 # --------------------------------------------------------------------------------------------------
 """
-    import_FF5(;frequency::Symbol=:monthly) -> DataFrame
+    import_FF5(; frequency::Symbol=:monthly, path=nothing) -> DataFrame
 
 Import Fama-French 5-factor model data directly from Ken French's data library.
 
@@ -247,6 +261,8 @@ size, value, profitability, and investment factors plus the risk-free rate).
 
 # Arguments
 - `frequency::Symbol=:monthly`: Data frequency. Options: `:monthly`, `:annual`, `:daily`
+- `path`: a zip already downloaded from the data library, matching `frequency`; read instead of
+  downloading
 
 # Returns
 - `DataFrame` with columns:
@@ -274,12 +290,12 @@ daily_ff5 = import_FF5(frequency=:daily)
 # Data Source
 Kenneth R. French Data Library: https://mba.tuck.dartmouth.edu/pages/faculty/ken.french/data_library.html
 """
-function import_FF5(;frequency::Symbol=:monthly)
+function import_FF5(; frequency::Symbol=:monthly, path::Union{Nothing, AbstractString}=nothing)
     url_mth_yr = "https://mba.tuck.dartmouth.edu/pages/faculty/ken.french/ftp/F-F_Research_Data_5_Factors_2x3_CSV.zip"
     url_daily  = "https://mba.tuck.dartmouth.edu/pages/faculty/ken.french/ftp/F-F_Research_Data_5_Factors_2x3_daily_CSV.zip"
     col_types  = [String7, Float64, Float64, Float64, Float64, Float64, Float64]
 
-    return _import_ff_factors(frequency, url_mth_yr, url_daily, col_types,
+    return _import_ff_factors(frequency, url_mth_yr, url_daily, col_types; path=path,
         col_names_monthly = [:datem, :mktrf, :smb, :hml, :rmw, :cma, :rf],
         col_names_annual  = [:datey, :mktrf, :smb, :hml, :rmw, :cma, :rf],
         col_names_daily   = [:date, :mktrf, :smb, :hml, :rmw, :cma, :rf])
@@ -289,12 +305,14 @@ end
 
 # --------------------------------------------------------------------------------------------------
 """
-    import_FF_momentum(;frequency::Symbol=:monthly) -> DataFrame
+    import_FF_momentum(; frequency::Symbol=:monthly, path=nothing) -> DataFrame
 
 Import Fama-French momentum factor from Ken French's data library.
 
 # Arguments
 - `frequency::Symbol=:monthly`: Data frequency. Options: `:monthly`, `:annual`, `:daily`
+- `path`: a zip already downloaded from the data library, matching `frequency`; read instead of
+  downloading
 
 # Returns
 - `DataFrame` with columns:
@@ -313,12 +331,12 @@ daily_mom = import_FF_momentum(frequency=:daily)
 # Data Source
 Kenneth R. French Data Library: https://mba.tuck.dartmouth.edu/pages/faculty/ken.french/data_library.html
 """
-function import_FF_momentum(;frequency::Symbol=:monthly)
+function import_FF_momentum(; frequency::Symbol=:monthly, path::Union{Nothing, AbstractString}=nothing)
     url_mth_yr = "https://mba.tuck.dartmouth.edu/pages/faculty/ken.french/ftp/F-F_Momentum_Factor_CSV.zip"
     url_daily  = "https://mba.tuck.dartmouth.edu/pages/faculty/ken.french/ftp/F-F_Momentum_Factor_daily_CSV.zip"
     col_types  = [String7, Float64]
 
-    return _import_ff_factors(frequency, url_mth_yr, url_daily, col_types,
+    return _import_ff_factors(frequency, url_mth_yr, url_daily, col_types; path=path,
         col_names_monthly = [:datem, :mom],
         col_names_annual  = [:datey, :mom],
         col_names_daily   = [:date, :mom])
