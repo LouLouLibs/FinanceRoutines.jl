@@ -1,5 +1,5 @@
 # --------------------------------------------------------------------------------------------------
-# betas.jl
+# RollingBetas.jl (was betas.jl)
 
 # estimating regressions on financial data ...
 
@@ -25,7 +25,8 @@ than `min_data` complete rows (default and minimum: the number of regressors), a
   regressors are collinear or nearly so (reciprocal condition number of the column-scaled `X'X`
   below `1e-6`) uses column-pivoted QR. Rank-deficient windows have no unique
   coefficients and are left `missing`.
-- `:lm`: fits `GLM.lm` on every window. Much slower; kept as a reference implementation.
+- `:lm`: fits least squares on every window from scratch (column-pivoted QR). Much slower; kept
+  as a reference implementation. Rank-deficient windows are `missing`, as with `:linalg`.
 
 # Example
 ```julia
@@ -56,10 +57,8 @@ function calculate_rolling_betas(X, y;
             non_missing = @view valid[i-window+1:i]
             count(non_missing) < _min_data && continue
 
-            X_non_missing = @view X_window[non_missing, :]
-            y_non_missing = @view y_window[non_missing]
-
-            res[i, :] = coef(lm(disallowmissing(X_non_missing), disallowmissing(y_non_missing)))
+            b = _qr_fit(Matrix{Float64}(X_window[non_missing, :]), Vector{Float64}(y_window[non_missing]))
+            isnothing(b) || (res[i, :] = b)
         end
     else
        throw(ArgumentError("method must be one of: :linalg, :lm"))
@@ -188,12 +187,18 @@ function _rolling_betas_normal_equations!(res, X, y, window, min_data)
 
         # singular or badly conditioned window: QR on the window itself
         rows = (t-window+1:t)[view(valid, t-window+1:t)]
-        F = qr(Matrix{Float64}(X[rows, :]), ColumnNorm())
-        R = F.R
-        tol = max(length(rows), p) * eps(Float64) * abs(R[1, 1])
-        any(j -> abs(R[j, j]) <= tol, 1:p) && continue
-        res[t, :] = F \ Vector{Float64}(y[rows])
+        b_qr = _qr_fit(Matrix{Float64}(X[rows, :]), Vector{Float64}(y[rows]))
+        isnothing(b_qr) || (res[t, :] .= b_qr)
     end
     return res
+end
+
+# Least squares by column-pivoted QR; `nothing` when X is rank deficient (no unique coefficients)
+function _qr_fit(X::Matrix{Float64}, y::Vector{Float64})
+    F = qr(X, ColumnNorm())
+    R = F.R
+    tol = max(size(X)...) * eps(Float64) * abs(R[1, 1])
+    any(j -> abs(R[j, j]) <= tol, 1:size(X, 2)) && return nothing
+    return F \ y
 end
 # --------------------------------------------------------------------------------------------------

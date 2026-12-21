@@ -6,7 +6,6 @@ using Test
 
 import DataFrames: DataFrame, allowmissing!, AsTable,  ByRow, combine, groupby, innerjoin,
     insertcols!, leftjoin, Not, nrow, names, rename!, select, sort, subset, transform, transform!
-import DataPipes: @p
 # --------------------------------------------------------------------------------------------------
 
 
@@ -29,6 +28,9 @@ const testsuite = [
 ]
 # suites that query WRDS (need credentials, and trigger a Duo push)
 const wrds_suites = ["WRDS"]
+# suites that download public data in every test; KenFrench, Yields and Z1 skip their download
+# tests themselves (run_network)
+const network_suites = ["FF5"]
 # --------------------------------------------------------------------------------------------------
 
 
@@ -40,6 +42,12 @@ const wrds_suites = ["WRDS"]
 wrds_flag = lowercase(get(ENV, "FINANCEROUTINES_TEST_WRDS", ""))
 wrds_flag in ("", "true", "false") ||
     error("FINANCEROUTINES_TEST_WRDS must be true or false, got \"$wrds_flag\"")
+#   - FINANCEROUTINES_TEST_NETWORK=false skips every test that downloads public data (Ken French,
+#     the Fed's GSW curve and Z.1 release); unset or true runs them
+network_flag = lowercase(get(ENV, "FINANCEROUTINES_TEST_NETWORK", ""))
+network_flag in ("", "true", "false") ||
+    error("FINANCEROUTINES_TEST_NETWORK must be true or false, got \"$network_flag\"")
+run_network = network_flag != "false"
 
 # To run file locally (where environment variables are not defined by CI)
 env_file = "/Users/loulou/Documents/data/.env/.env.gpg"
@@ -69,8 +77,10 @@ selected = isempty(ARGS) ? testsuite : filter(in(ARGS), testsuite)
 isempty(ARGS) || isempty(setdiff(ARGS, testsuite)) ||
     error("Unknown test suites: $(setdiff(ARGS, testsuite)); available: $testsuite")
 run_wrds || (selected = setdiff(selected, wrds_suites))
+run_network || (selected = setdiff(selected, network_suites))
 @info "Running test suites: $(join(selected, ", "))" *
-    (run_wrds ? "" : " (WRDS suites skipped: set FINANCEROUTINES_TEST_WRDS=true to require them)")
+    (run_wrds ? "" : " (WRDS suites skipped: set FINANCEROUTINES_TEST_WRDS=true to require them)") *
+    (run_network ? "" : " (downloads skipped: FINANCEROUTINES_TEST_NETWORK=false)")
 
 @testset verbose=true "FinanceRoutines.jl" begin
 

@@ -2,36 +2,50 @@
 name: CI
 on:
   push:
+    branches:
+      - main
     tags:
       - "v*"
+  pull_request:
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ startsWith(github.ref, 'refs/pull/') }}
 jobs:
-  test:
-    name: Julia ${{ matrix.version }} - ${{ matrix.os }} - ${{ matrix.arch }} - ${{
-      github.event_name }}
-    runs-on: ${{ matrix.os }}
+  # Every suite except WRDS: free, no Duo push. Oldest supported Julia and the latest release.
+  offline:
+    name: Offline tests - Julia ${{ matrix.version }}
+    runs-on: ubuntu-latest
     env:
-      WRDS_USERNAME: ${{ secrets.WRDS_USERNAME }}
-      WRDS_PWD: ${{ secrets.WRDS_PWD }}
-      FINANCEROUTINES_TEST_WRDS: "true"   # fail (don't skip) if the WRDS secrets are missing
+      FINANCEROUTINES_TEST_WRDS: "false"
     strategy:
       fail-fast: false
       matrix:
         version:
-          - "1.11"
-          - nightly
-        os:
-          - ubuntu-latest
-        arch:
-          - x64
+          - "min"   # the lowest version Project.toml allows (1.10)
+          - "1"     # the latest release
     steps:
       - uses: actions/checkout@v6
       - uses: julia-actions/setup-julia@v3
         with:
           version: ${{ matrix.version }}
-          arch: ${{ matrix.arch }}
+      - uses: julia-actions/cache@v3
+      - uses: julia-actions/julia-buildpkg@v1
+      - uses: julia-actions/julia-runtest@latest
+
+  # WRDS suites on release tags only: each run sends one Duo push, so one Julia version.
+  wrds:
+    name: WRDS tests - Julia 1
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    env:
+      WRDS_USERNAME: ${{ secrets.WRDS_USERNAME }}
+      WRDS_PWD: ${{ secrets.WRDS_PWD }}
+      FINANCEROUTINES_TEST_WRDS: "true"   # fail (don't skip) if the WRDS secrets are missing
+    steps:
+      - uses: actions/checkout@v6
+      - uses: julia-actions/setup-julia@v3
+        with:
+          version: "1"
       - uses: julia-actions/cache@v3
       - uses: julia-actions/julia-buildpkg@v1
       - uses: julia-actions/julia-runtest@latest

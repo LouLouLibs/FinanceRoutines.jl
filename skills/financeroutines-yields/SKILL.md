@@ -2,7 +2,7 @@
 name: financeroutines-yields
 description: Use FinanceRoutines.jl for US Treasury yield curves and bond math in Julia - download the Gurkaynak-Sack-Wright (GSW) curve parameters from the Federal Reserve, compute zero-coupon yields, prices, forward rates, bond returns and excess returns, and solve for the yield to maturity of a coupon bond like Excel's YIELD. Use when Julia code calls import_gsw_parameters, gsw_* functions or bond_yield, or when a Julia task needs Treasury zero-coupon yields or bond returns.
 license: MIT
-compatibility: Julia 1.10 or later; FinanceRoutines 0.6.2 or later. Needs internet access to download the curve, but no account.
+compatibility: Julia 1.10 or later; FinanceRoutines 0.7.0 or later. Needs internet access to download the curve, but no account.
 ---
 
 # FinanceRoutines.jl: yield curves and bonds
@@ -23,10 +23,10 @@ Pkg.add("FinanceRoutines")
 using FinanceRoutines, DataFrames, Dates
 
 df = import_gsw_parameters(date_range=(Date(1990), Date(2020, 12, 31)))
-FinanceRoutines.add_yields!(df, [1, 2, 5, 10])       # yield_1y, yield_2y, ...
-FinanceRoutines.add_prices!(df, 10)                  # price_10y
-FinanceRoutines.add_returns!(df, 10)                 # ret_10y_daily
-FinanceRoutines.add_excess_returns!(df, 10)          # excess_ret_10y_daily
+gsw_add_yields!(df, [1, 2, 5, 10])       # yield_1y, yield_2y, ...
+gsw_add_prices!(df, 10)                  # price_10y
+gsw_add_returns!(df, 10)                 # ret_10y_daily
+gsw_add_excess_returns!(df, 10)          # excess_ret_10y_daily
 ```
 
 The `add_*!` functions change `df` and are not exported, so write `FinanceRoutines.` in front. The download has one row per day, with columns `date`, `BETA0` to `BETA3`, `TAU1` and `TAU2`. Save it rather than downloading it in every run.
@@ -46,8 +46,8 @@ gsw_yield_curve([0.25, 1, 5, 10, 30], p)
 ## Coupon bonds
 
 ```julia
-FinanceRoutines.bond_yield(950, 1000, 0.05, 3.5, 2)  # price, face value, coupon rate, years, coupons a year
-FinanceRoutines.bond_yield_excel(Date(2008, 2, 15), Date(2016, 11, 15), 0.0575, 95.04287, 100; frequency=2, basis=0)
+bond_yield(950, 1000, 0.05, 3.5, 2)  # price, face value, coupon rate, years, coupons a year
+bond_yield_excel(Date(2008, 2, 15), Date(2016, 11, 15), 0.0575, 95.04287, 100; frequency=2, basis=0)
 ```
 
 `bond_yield_excel` takes the same arguments as Excel's `YIELD`, per 100 of face value. Prices are clean, without accrued interest.
@@ -62,7 +62,7 @@ FinanceRoutines.bond_yield_excel(Date(2008, 2, 15), Date(2016, 11, 15), 0.0575, 
 | `gsw_return`, `gsw_excess_return`, `ret_*` and `excess_ret_*` columns | decimal (`0.045`) |
 | `bond_yield`, `bond_yield_excel`, and their coupon rates | decimal (`0.045`) |
 
-**Face value differs.** It is 1 in `gsw_price` and 100 in `add_prices!`. Set `face_value` to be sure.
+**Face value differs.** It is 1 in `gsw_price` and 100 in `gsw_add_prices!`. Set `face_value` to be sure.
 
 **Compounding.** GSW yields are continuously compounded zero-coupon yields: the price is `exp(-y / 100 * maturity)`. They are not par yields or the constant-maturity yields on FRED. `bond_yield` is compounded `frequency` times a year.
 
@@ -74,7 +74,7 @@ FinanceRoutines.bond_yield_excel(Date(2008, 2, 15), Date(2016, 11, 15), 0.0575, 
 dropmissing!(df, [:BETA0, :BETA1, :BETA2, :TAU1])
 sort!(df, :date)
 monthly = combine(groupby(transform(df, :date => ByRow(yearmonth) => :ym), :ym), last)
-FinanceRoutines.add_returns!(monthly, 10, frequency=:monthly, return_type=:arithmetic)   # ret_10y_monthly
+gsw_add_returns!(monthly, 10, frequency=:monthly, return_type=:arithmetic)   # ret_10y_monthly
 ```
 
 **`BETA3` and `TAU2` are missing in the early years.** This is intended: the curve then has three factors, and all functions handle it. Do not drop those rows.

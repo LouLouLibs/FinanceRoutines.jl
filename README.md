@@ -66,7 +66,7 @@ delisting months, but not all — `mthdelflg` records the exceptions. `build_MSF
 return along with a column saying how each value was produced:
 
 ```julia
-build_MSF_v2!(df_msf_v2; verbose = true)
+build_MSF_v2!(df_msf_v2; logging_level = :info)
 # mthret_adj      delisting-adjusted return (mthret itself is left untouched)
 # mthret_adj_src  :crsp | :delret | :imputed | :partial | :unavailable
 ```
@@ -120,7 +120,7 @@ The function downloads yield curves from the [NY Fed GSW](https://www.federalres
 
 ```julia
 df_GSW = import_gsw_parameters(date_range=(Date("1960-01-01"), Dates.today()) )
-FinanceRoutines.add_yields!(df_GSW, [1, 10]) # maturities is in years
+gsw_add_yields!(df_GSW, [1, 10]) # maturities is in years
 # or compute the yields yourself using functions
 transform!(df_GSW, 
     AsTable(:) => ByRow(row -> 

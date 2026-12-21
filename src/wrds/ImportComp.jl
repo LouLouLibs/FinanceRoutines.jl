@@ -100,7 +100,7 @@ end
 
 # ------------------------------------------------------------------------------------------
 """
-    build_Funda!(df_funda::DataFrame; clean_cols=false, verbose=false)
+    build_Funda!(df_funda::DataFrame; clean_cols=false, logging_level=:none)
 
 Clean up the compustat funda file download from crsp (see `import_Funda`)
 
@@ -109,19 +109,23 @@ Clean up the compustat funda file download from crsp (see `import_Funda`)
 
 # Keywords
 - `clean_cols::Bool`: Clean up the columns of the dataframe to be of type Float64; Default is `false` and leaves the Decimal type intact
+- `logging_level::Symbol`: progress messages at `:none` (default), `:info` or `:debug`
+  (`verbose=true` is deprecated: use `logging_level=:info`)
 
 # Returns
 - `df_funda::DataFrame`: DataFrame with compustat funda file "cleaned"
 """
 function build_Funda!(df::DataFrame;
     clean_cols::Bool=false,
-    verbose::Bool=false
+    logging_level::Symbol=:none,
+    verbose::Union{Nothing,Bool}=nothing
 )
 
-    verbose && (@info "--- Creating clean funda panel")
+    level = _build_logging_level(logging_level, verbose, :build_Funda!)
+    _import_progress(level, "--- Creating clean funda panel")
 
     # define book equity value
-    verbose && (@info ". Creating book equity")
+    _import_progress(level, ". Creating book equity")
     transform!(df, 
         AsTable([:seq, :ceq, :pstk, :at, :lt, :txditc, :txdb, :itcb, :pstkrv, :pstkl]) =>
         ByRow(r -> begin
@@ -140,11 +144,11 @@ function build_Funda!(df::DataFrame;
     sort!(df, [:gvkey, :datey, :datadate])
     unique!(df, [:gvkey, :datey], keep=:last) # last obs
 
-    verbose && (@info ". Cleaning superfluous columns INDFMT, etc.")
+    _import_progress(level, ". Cleaning superfluous columns INDFMT, etc.")
     select!(df, Not(intersect(names(df), ["indfmt", "datafmt", "consol", "popsrc", "curcd"])))
 
     if clean_cols
-        verbose && (@info ". Converting decimal type columns to Float64.")
+        _import_progress(level, ". Converting decimal type columns to Float64.")
         _float64_columns!(df)
     end
 
@@ -153,11 +157,12 @@ end
 
 function build_Funda(df::DataFrame;
     clean_cols::Bool=false,
-    verbose::Bool=false
+    logging_level::Symbol=:none,
+    verbose::Union{Nothing,Bool}=nothing
 )
 
     df_ret = copy(df)
-    build_Funda!(df_ret, clean_cols=clean_cols, verbose=verbose)
+    build_Funda!(df_ret, clean_cols=clean_cols, logging_level=logging_level, verbose=verbose)
 
     return df_ret
     

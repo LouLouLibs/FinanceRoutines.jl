@@ -2,7 +2,12 @@
 
 ## Project
 
-FinanceRoutines.jl — Julia package for financial data (WRDS/CRSP, Compustat, Fama-French, GSW yield curves, bond pricing).
+FinanceRoutines.jl — Julia package for financial data (WRDS/CRSP, Compustat, Fama-French, GSW yield curves,
+Fed Z.1 Financial Accounts, bond pricing).
+
+- Source layout: `src/public/` (downloads of public data: FF, GSW, Z.1, shared `Download.jl`),
+  `src/wrds/` (WRDS connection, CRSP, Compustat, links), `src/analytics/` (betas, portfolios, events,
+  bonds), `src/Utilities.jl` (generic helpers)
 
 - **Registry**: https://github.com/LouLouLibs/loulouJL (manual updates, no registrator bot)
 - **Julia compat**: 1.10+
@@ -19,8 +24,9 @@ FinanceRoutines.jl — Julia package for financial data (WRDS/CRSP, Compustat, F
 
 ## Commits
 
-- CI runs WRDS tests which are slow and costly. Add `[skip ci]` to commit messages when changes don't affect code (docs, README, CLAUDE.md, comments, etc.)
-- Only let CI run when changes touch `src/`, `test/`, or `Project.toml`
+- CI: the offline suites run on every pull request and push to `main` (free, Julia 1.10 and latest);
+  the WRDS suite runs only on `v*` tags, on the latest Julia (one Duo push per release)
+- Add `[skip ci]` to commit messages when changes don't affect code (docs, README, CLAUDE.md, comments, etc.)
 
 ## Testing
 
@@ -30,11 +36,13 @@ julia --project=. -e 'using Pkg; Pkg.test()'
 
 - WRDS tests require `WRDS_USERNAME` and `WRDS_PWD` environment variables
 - Local env loaded from `/Users/loulou/Documents/data/.env/.env.gpg` via gpg in `test/runtests.jl`
-- Test suites: KenFrench, FF5, WRDS, betas, Yields, PortfolioUtils, Diagnostics, EventStudy, CRSPDelisting, LinkFunctions, BuildFunctions, Utilities, MockWRDS
+- Test suites: KenFrench, FF5, WRDS, betas, Yields, PortfolioUtils, Diagnostics, EventStudy, CRSPDelisting, LinkFunctions, BuildFunctions, Utilities, MockWRDS, Z1
 - `MockWRDS` runs every WRDS import offline against an in-memory stand-in (`MockWRDS <: FinanceRoutines.AbstractWRDSConnection`
   implementing `_wrds_dataframe`); it checks selected columns exist and records the SQL. Extend it when changing an import.
 - Coverage (offline): `julia --code-coverage=/tmp/trace-%p.info` on the test runner, then read the LCOV file
   (functions that never run are not listed at all, so check them separately)
 - Skip WRDS (no Duo push): `FINANCEROUTINES_TEST_WRDS=false julia --project=. -e 'using Pkg; Pkg.test()'`
   (`=true` requires WRDS; unset runs WRDS only when credentials are available; CI sets `true`)
+- Skip downloads of public data (Ken French, GSW, Z.1): `FINANCEROUTINES_TEST_NETWORK=false`
+- `Z1` runs offline on excerpts of real releases in `test/fixtures/z1/` (`make_fixtures.jl` cuts them)
 - Run selected suites: `Pkg.test(test_args=["Yields", "betas"])`

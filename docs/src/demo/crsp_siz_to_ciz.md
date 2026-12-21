@@ -251,7 +251,7 @@ df_siz = import_MSF(wrds_conn; date_range = dr)
 build_MSF!(df_siz)                     # adds :ret_adj
 
 df_ciz = import_MSF_v2(wrds_conn; date_range = dr)
-build_MSF_v2!(df_ciz; verbose = true)  # adds :mthret_adj and :mthret_adj_src
+build_MSF_v2!(df_ciz; logging_level = :info)  # adds :mthret_adj and :mthret_adj_src
 ```
 
 Both functions keep the trading return when the delisting return is unavailable and the delisting

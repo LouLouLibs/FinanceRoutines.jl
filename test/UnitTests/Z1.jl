@@ -107,7 +107,10 @@
 
         r = import_Z1(z1, "FL152090005"; date_range=(Date(2020, 1, 1), Date(2020, 12, 31)))
         @test r.dateq == QuarterlyDate.(2020, 1:4)
-        @test_throws ArgumentError import_Z1(z1, "FL152090005"; date_range=(Date(2021), Date(2020)))
+        # a reversed range is swapped with a warning, as everywhere in the package
+        rev = @test_logs (:warn, r"Start date after end date") import_Z1(z1, "FL152090005";
+            date_range=(Date(2020, 12, 31), Date(2020, 1, 1)))
+        @test rev.dateq == QuarterlyDate.(2020, 1:4)
 
         md = metadata(w)
         @test md["release"] == "local file"
@@ -250,7 +253,7 @@
     end
 
     # Live: the current release from the Fed (skipped with FINANCEROUTINES_TEST_NETWORK=false)
-    if lowercase(get(ENV, "FINANCEROUTINES_TEST_NETWORK", "true")) != "false"
+    if run_network
         @testset "Current release (network)" begin
             dir = mktempdir()
             live = z1_release(; dir=dir)

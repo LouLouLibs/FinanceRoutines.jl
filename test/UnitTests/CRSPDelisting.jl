@@ -9,7 +9,8 @@
 import DataFrames: DataFrame, Not
 
 const _adj    = FinanceRoutines._adjust_delisting_return
-const _Dec    = FinanceRoutines.Decimal
+import Decimals
+const _Dec    = Decimals.Decimal
 const _Str3   = FinanceRoutines.String3
 const _Str7   = FinanceRoutines.String7
 

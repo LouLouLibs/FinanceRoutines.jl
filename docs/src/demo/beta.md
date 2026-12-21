@@ -115,8 +115,8 @@ import Statistics: median, mean
         [:bMKT_mean :bMKT_median])
 ```
 The default `method=:linalg` updates `X'X` and `X'y` as the window moves, so the whole monthly
-CRSP panel runs in seconds. `method=:lm` refits `GLM.lm` on every window and is much slower; it is
-kept as a reference.
+CRSP panel runs in seconds. `method=:lm` refits least squares (pivoted QR) on every window and is much
+slower; it is kept as a reference.
 
 
 

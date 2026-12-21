@@ -217,9 +217,8 @@
         df_msf_v2 = import_MSF_v2(wrds_conn; date_range = date_range_test, logging_level=:info)
         df_msf_v2 = select(df_msf_v2, :permno, :mthcaldt=>:date, :datem, :mthret=>:ret, :mthcap)
 
-        df_funda  =  @p import_Funda(wrds_conn; date_range = date_range_test,
-            variables=["PPENT", "NAICSH"]) |>
-            build_Funda(__; clean_cols=true)
+        df_funda  =  build_Funda(import_Funda(wrds_conn; date_range = date_range_test,
+            variables=["PPENT", "NAICSH"]); clean_cols=true)
 
         # permno onto Compustat: every funda column survives (issue #22)
         df_funda_permno = add_permno_to_funda(df_linktable, df_funda)
@@ -230,9 +229,7 @@
 
         df_msf_v2 = add_gvkey_to_msf(df_linktable, df_msf_v2) # merge gvkey on monthly stock file
         transform!(df_msf_v2, :date => ByRow(year) => :datey)
-        @test @p df_msf_v2 |> unique(__, [:permno, :gvkey]) |>
-            groupby(__, :permno) |> combine(__, nrow) |> __.nrow |> unique |>
-            all( .<=(2) )
+        @test all(<=(2), combine(groupby(unique(df_msf_v2, [:permno, :gvkey]), :permno), nrow).nrow)
 
         transform!(df_msf_v2, :date => ByRow(d -> year(d) - (month(d) < 7)) => :link_year)
         transform!(df_funda, :datadate => ByRow(d -> year(d) + 1) => :link_year)

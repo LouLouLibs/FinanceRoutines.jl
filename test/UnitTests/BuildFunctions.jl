@@ -1,13 +1,13 @@
 # --------------------------------------------------------------------------------------------------
 # build_MSF! / build_Funda! on synthetic data (no WRDS)
 #
-# Reach package-only types (Decimal, MonthlyDate) through FinanceRoutines, since they are package
-# deps and not test-target deps.
+# Reach MonthlyDate through FinanceRoutines, since it is a package dep and not a test-target dep.
 # --------------------------------------------------------------------------------------------------
 
 import Dates: Date
 
-const _BDec = FinanceRoutines.Decimal
+import Decimals
+const _BDec = Decimals.Decimal   # a test-only dependency: what LibPQ returns for NUMERIC
 const _MD   = FinanceRoutines.MonthlyDate
 
 @testset verbose=true "build_MSF! / build_Funda! (no WRDS)" begin
@@ -106,6 +106,16 @@ const _MD   = FinanceRoutines.MonthlyDate
     end
 
 
+    @testset "logging_level (verbose is a deprecated alias)" begin
+        ciz = DataFrame(mthret = [0.1], mthdelflg = ["N"])
+        @test_logs build_MSF_v2!(copy(ciz))                       # quiet by default
+        @test_logs (:info, r"Delisting treatment") match_mode=:any build_MSF_v2!(copy(ciz); logging_level = :info)
+        @test_deprecated build_MSF_v2!(copy(ciz); verbose = true)
+        @test_throws ArgumentError build_MSF_v2!(copy(ciz); logging_level = :loud)
+        @test_logs build_MSF!(synthetic_msf())
+        @test_throws ArgumentError build_MSF!(synthetic_msf(); logging_level = :loud)
+    end
+
     @testset "clean_cols: Decimal and other floats become Float64" begin
         df = DataFrame(a = _BDec.([1.5, 2.0]), b = Union{Missing, _BDec}[_BDec(3.25), missing],
             c = Float32[1.0, 2.0], d = [1.0, 2.0], e = ["x", "y"], f = [1, 2])
@@ -125,7 +135,7 @@ const _MD   = FinanceRoutines.MonthlyDate
             ciz = DataFrame(mthret = Union{Missing, _BDec}[_BDec(0.1), missing],
                 mthdelflg = Union{Missing, String}["N", "M"])
             out = @test_logs (:info, r"Delisting treatment") (:info, r"No delisting event columns") (:info, r"Converting") match_mode=:any build_MSF_v2!(copy(ciz);
-                verbose = true, clean_cols = true, save = dir)
+                logging_level = :info, clean_cols = true, save = dir)
             @test isfile(joinpath(dir, "msf_v2.csv.gz"))
             @test eltype(out.mthret) == Union{Missing, Float64}
             @test out.mthret_adj_src == [:crsp, :unavailable]      # no event columns: no imputation
@@ -138,7 +148,7 @@ const _MD   = FinanceRoutines.MonthlyDate
         fd = synthetic_funda()
         fd.at = _BDec.(fd.at)                                   # plain Decimal column (no missing)
         fd.seq = Vector{Union{Missing, _BDec}}(_BDec.(fd.seq))
-        out = build_Funda!(fd; clean_cols = true, verbose = true)
+        out = build_Funda!(fd; clean_cols = true, logging_level = :info)
         @test eltype(out.at) == Float64 && eltype(out.seq) == Union{Missing, Float64}
         @test isequal(FinanceRoutines.build_Funda(synthetic_funda()).be, build_Funda!(synthetic_funda()).be)
     end
