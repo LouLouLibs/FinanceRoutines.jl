@@ -42,6 +42,9 @@ Pkg.add("https://github.com/louloulibs/FinanceRoutines.jl")
   - Treasury yield curves
     + [Import Yield Curve Data](@ref) — GSW parameters, yields, prices, bond returns
 
+  - Federal Reserve Financial Accounts (Z.1, flow of funds)
+    + [Z.1 Financial Accounts (Flow of Funds)](@ref) — sector balance sheets, flows and holdings, by release
+
   - Portfolio analytics
     + `calculate_portfolio_returns` — equal/value-weighted returns with optional grouping
     + `calculate_rolling_betas` — rolling window factor regressions

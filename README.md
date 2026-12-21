@@ -12,6 +12,7 @@ The package provides functions to:
   - Import CRSP and Compustat from the WRDS Postgres server
   - Import Fama-French 3-factor, 5-factor, and momentum series from Ken French's website
   - Import GSW yield curves from the [Federal Reserve](https://www.federalreserve.gov/pubs/feds/2006/200628/200628abs.html) and compute bond returns
+  - Import the Federal Reserve's [Z.1 Financial Accounts](https://www.federalreserve.gov/releases/z1/) (flow of funds): sector balance sheets, flows and holdings, by release
   - Estimate rolling betas for stocks
   - Calculate equal-weighted and value-weighted portfolio returns
   - Run event studies (CARs, BHARs) with standard abnormal return models
@@ -133,6 +134,23 @@ transform!(df_GSW,
 See the [doc](https://louloulibs.github.io/FinanceRoutines.jl/) and tests for more options.
  
 
+### Federal Reserve Financial Accounts (Z.1, flow of funds)
+
+Open a release once, find series, and import them with their descriptions and units.
+Pin a release date or keep the zip to reproduce results: every release revises history.
+
+```julia
+z1 = z1_release()                                       # current release; or z1_release(Date(2026, 9, 11); dir="data/z1")
+z1_search(z1, "corporate equities"; prefix="LM")        # find series codes
+df = import_Z1(z1, [:net_worth => "FL152090005", :equities => "LM153064105"]; format=:wide)
+hh = import_Z1(z1, :household_balance_sheet)            # curated sets: see z1_curated_sets()
+z1_metadata(z1)                                         # descriptions, units, tables
+```
+
+Values are as published: mostly millions of dollars, some percentages, `FA` flows at annual rates.
+See the [Z.1 guide](https://louloulibs.github.io/FinanceRoutines.jl/dev/man/z1/).
+
+
 ### Portfolio returns
 
 ```julia
@@ -189,6 +207,7 @@ Two [Agent Skills](https://agentskills.io) teach coding agents how to use this p
 
 - [`skills/financeroutines`](skills/financeroutines/SKILL.md): WRDS, CRSP, Compustat, factors, portfolios, betas and event studies
 - [`skills/financeroutines-yields`](skills/financeroutines-yields/SKILL.md): Treasury yield curves and bond yields
+- [`skills/financeroutines-z1`](skills/financeroutines-z1/SKILL.md): the Federal Reserve's Z.1 Financial Accounts (flow of funds)
 
 Copy the folders to where your agent looks for skills, for example `~/.claude/skills/`.
 
