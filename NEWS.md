@@ -1,5 +1,26 @@
 # FinanceRoutines.jl Changelog
 
+## Unreleased
+
+### Z.1 Financial Accounts (flow of funds)
+- New: import the Federal Reserve's Z.1 Financial Accounts. `z1_release` opens a release (the
+  current one, an archived one by publication date, or a zip on disk; `dir=` keeps the download),
+  and `import_Z1`, `z1_metadata` and `z1_search` read from it. `z1_curated_sets` and
+  `z1_curated_set` provide named groups of series: household and nonfinancial corporate balance
+  sheets, and corporate equity holdings by sector.
+- Series are keyed by code (`FL152090005.Q`); tables are an implementation detail, since the Fed
+  renamed them all in June 2026. Columns are matched to the data dictionary by position, which
+  reads both the old and the new layout (tested on every release of 2026).
+- Output: long (`series, name, dateq, value`) or wide; quarterly periods are `dateq::QuarterlyDate`,
+  annual ones `datey::Int`, as in the Fama-French imports. One frequency per call.
+- Values are as published. `ND` is the only missing marker: -999 and -9999 are real Z.1 values. A
+  series that appears in several tables is combined across them, and must agree where they overlap.
+- A new internal downloader (`src/Download.jl`) downloads to a temporary file, checks the file, then
+  moves it into place; the Fama-French and GSW imports will move onto it.
+- Tests: `Z1` suite, offline on two excerpts of real releases (`test/fixtures/z1/`, with the script
+  that cuts them), plus a live test of the current release that
+  `FINANCEROUTINES_TEST_NETWORK=false` skips.
+
 ## v0.6.4
 
 - Allow every BazerData version from 0.7 up to, but not including, 1.0. No change in results: the

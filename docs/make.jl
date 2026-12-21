@@ -14,7 +14,8 @@ makedocs(
         "Home" => "index.md",
         "Manual" => [
             "man/wrds_guide.md",
-            "man/yield_curve_gsw.md"
+            "man/yield_curve_gsw.md",
+            "man/z1.md"
         ],
         "Demos" => [
             "demo/beta.md",
