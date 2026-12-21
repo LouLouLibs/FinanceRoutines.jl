@@ -79,7 +79,7 @@ daily_ff = import_FF3(frequency=:daily)
 - Monthly and annual data excludes the daily/monthly breakdowns respectively
 - Date formats are automatically parsed to appropriate Julia date types
 - Source codes -99.99 and -999 become missing. Daily rows without the first factor are dropped
-- Requires internet connection to download data
+- Downloads from the data library unless `path` is given, which works offline
 - Factor returns are in **percent**, as published (`0.53` means 0.53%). CRSP returns are
   decimals: divide by 100 before combining them
 

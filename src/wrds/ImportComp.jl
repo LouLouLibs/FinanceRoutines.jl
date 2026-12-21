@@ -155,6 +155,11 @@ function build_Funda!(df::DataFrame;
     return df
 end
 
+"""
+    build_Funda(df_funda::DataFrame; clean_cols=false, logging_level=:none)
+
+Like [`build_Funda!`](@ref), on a copy: `df_funda` is left unchanged.
+"""
 function build_Funda(df::DataFrame;
     clean_cols::Bool=false,
     logging_level::Symbol=:none,
