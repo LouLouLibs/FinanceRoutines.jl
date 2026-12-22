@@ -1,5 +1,13 @@
 # FinanceRoutines.jl Changelog
 
+## Unreleased
+
+- `diagnose`: `id_col` defaults to `:auto` like the other column keywords, so Compustat data
+  (`gvkey`) gets the duplicate check without a warning. `date_col = :auto` also detects `datem` and
+  `dateq`, after the raw date columns.
+- Docstrings: `clean_cols` in `build_MSF!`, `build_MSF_v2!` and `build_Funda!` (imports return
+  `Float64` since v0.6; the option serves older downloads).
+
 ## v0.7.1
 
 Documentation release; no change to the package's behavior.

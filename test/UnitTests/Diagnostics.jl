@@ -28,7 +28,17 @@
     @test report[:duplicate_keys] == 1  # one duplicate (permno=1, date=2020-02-01)
 
     @test diagnose(df; id_col=:auto)[:duplicate_keys] == 1
-    @test diagnose(rename!(copy(df), :permno => :gvkey); id_col=:auto)[:duplicate_keys] == 1
+    # the default (:auto) finds gvkey as well: Compustat frames get the duplicate check
+    report_gvkey = diagnose(rename!(copy(df), :permno => :gvkey))
+    @test report_gvkey[:duplicate_keys] == 1
+    @test report_gvkey[:columns_checked][:id] == :gvkey
+
+    # the package's own period columns are detected, after the raw date columns
+    df_m = select(df, :permno, :date => :datem, :ret, :prc)
+    @test diagnose(df_m)[:columns_checked][:date] == :datem
+    @test diagnose(df_m)[:duplicate_keys] == 1
+    @test diagnose(rename!(copy(df_m), :datem => :dateq))[:columns_checked][:date] == :dateq
+    @test diagnose(insertcols!(copy(df_m), :date => df.date))[:columns_checked][:date] == :date
 
     # Suspicious values
     @test haskey(report, :suspicious_values)
