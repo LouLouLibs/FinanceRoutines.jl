@@ -26,7 +26,7 @@ import Tables: columntable
 
 wrds_conn = open_wrds_pg(); # open a wrds connection with credentials
 # to view df without column truncation
-see(df) = show(df, allcols=true, allrows=true, truncate=0)
+see(df) = (show(df, allcols=true, allrows=true, truncate=0); println())
 ```
 
 ```julia
@@ -102,6 +102,7 @@ indmthseriesdata = execute(wrds_conn,
     "SELECT * FROM crsp.indmthseriesdata") |> DataFrame
 
 # more information on indices
+# stkindmembership_ind needs access to the crsp_a_indexes schema
 for table in ("IndSeriesInfoHdr", "IndFamilyInfoHdr", "stkindmembership_ind")
     execute(wrds_conn, "SELECT * FROM crsp.$table") |> DataFrame |> see
 end
@@ -141,11 +142,39 @@ defined". CRSP's mapping table splits the share code into five flags: `ShareType
 @rsubset(siz_to_ciz, :sizitemname == "SHRCD")
 unique(@rsubset(siz_to_ciz, :sizitemname == "SHRCD"), :cizitemname)
 ```
+```
+5×14 DataFrame
+ Row │ sizfilename  sizcolposition  sizcolmapseq  sizitemname  sizitemdesc                        cizfilenam ⋯
+     │ String?      Int16?          Int16?        String?      String?                            String?    ⋯
+─────┼────────────────────────────────────────────────────────────────────────────────────────────────────────
+   1 │ SFZ_AGG_ANN              27             1  SHRCD        Share Type (Com, ADRs, SBIs, etc…  StkAnnSecu ⋯
+   2 │ SFZ_AGG_ANN              27             2  SHRCD        Security Type (Fund, Equity, Uni…  StkAnnSecu
+   3 │ SFZ_AGG_ANN              27             3  SHRCD        Security Sub-Type (Com, ETN, ETF…  StkAnnSecu
+   4 │ SFZ_AGG_ANN              27             4  SHRCD        US Incorporation Flag (Y/N/X)      StkAnnSecu
+   5 │ SFZ_AGG_ANN              27             5  SHRCD        Issuer Type (Corp, LTD, REIT, et…  StkAnnSecu ⋯
+                                                                                             9 columns omitted
+```
 
 The values of `ShareType`, from the `metaFlagInfo` table:
 
 ```julia
 @rsubset(flag_info, contains(:flagtypedesc, r"share.*type"i))
+```
+```
+9×7 DataFrame
+ Row │ flagtype  flagvalue  flagtypedesc              flagdesc                         flagdef               ⋯
+     │ String?   String?    String?                   String?                          String?               ⋯
+─────┼────────────────────────────────────────────────────────────────────────────────────────────────────────
+   1 │ S4        AD         Share Type                American Depositary Receipt      AD     American Depos ⋯
+   2 │ S4        CE         Share Type                Certificate                      CE     Certificate
+   3 │ S4        N/A        Share Type                Not Applicable                   N/A    Not Applicable
+   4 │ S4        NS         Share Type                No special share type specified  NS     No special sha
+   5 │ S4        SB         Share Type                Shares of Beneficial Interest    SB     Shares of Bene ⋯
+   6 │ S4        UG         Share Type                Units General                    UG     Units General
+   7 │ SD        EVS        Share Change Source Type  Split/Dividend Event             EVS  Split/Dividend E
+   8 │ SD        NC         Share Change Source Type  Name Change                      NC   Name Change
+   9 │ SD        OBS        Share Change Source Type  Observation From Source          OBS  Observation From ⋯
+                                                                                             3 columns omitted
 ```
 
 Cross-tabulation of the legacy share codes 10 and 11 with the five flags:
@@ -158,7 +187,31 @@ flags = [:sharetype, :securitytype, :securitysubtype, :usincflg, :issuertype]
     on = :permno) |>
     @rsubset(__, :shrcd ∈ [10, 11]) |>
     groupby(__, [:shrcd; flags]) |>
-    combine(__, nrow)
+    combine(__, nrow) |>
+    sort(__, :nrow, rev = true)
+```
+```
+31×7 DataFrame
+ Row │ shrcd   sharetype  securitytype  securitysubtype  usincflg  issuertype  nrow
+     │ Int16?  String?    String?       String?          String?   String?     Int64
+─────┼───────────────────────────────────────────────────────────────────────────────
+   1 │     11  NS         EQTY          COM              Y         CORP        18428
+   2 │     11  N/A        N/A           UNK              N         CORP        14636
+   3 │     10  NS         EQTY          COM              Y         ACOR         8708
+   4 │     10  N/A        N/A           UNK              N         ACOR         8316
+   5 │     10  NS         EQTY          COM              Y         CORP          376
+   6 │     11  NS         EQTY          COM              Y         ACOR          375
+   7 │     10  N/A        N/A           UNK              N         CORP          337
+   8 │     11  NS         EQTY          COM              N         CORP          280
+  ⋮  │   ⋮         ⋮           ⋮               ⋮            ⋮          ⋮         ⋮
+  25 │     11  SB         EQTY          COM              Y         ACOR            3
+  26 │     11  CE         EQTY          COM              Y         CORP            2
+  27 │     11  N/A        N/A           UNK              Y         REIT            2
+  28 │     11  SB         EQTY          COM              N         CORP            1
+  29 │     10  NS         EQTY          COM              N         CORP            1
+  30 │     11  SB         FUND          CEF              Y         ACOR            1
+  31 │     10  UG         EQTY          COM              Y         CORP            1
+                                                                      16 rows omitted
 ```
 
 The comparisons in this section join the two tables on `permno` alone, so they can pair a share
@@ -185,6 +238,48 @@ get_info_flag("SecuritySubType") |> see
 get_info_flag("USIncFlg") |> see
 get_info_flag("IssuerType") |> see
 ```
+```
+6×7 DataFrame
+ Row │ flagtype  flagvalue  flagtypedesc  flagdesc                         flagdef                                 flagcoverageflg  flagkey
+     │ String?   String?    String?       String?                          String?                                 String?          Int32?
+─────┼──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+   1 │ S4        AD         Share Type    American Depositary Receipt      AD     American Depositary Receipt      Y                3030001
+   2 │ S4        CE         Share Type    Certificate                      CE     Certificate                      Y                3030009
+   3 │ S4        N/A        Share Type    Not Applicable                   N/A    Not Applicable                   Y                3030025
+   4 │ S4        NS         Share Type    No special share type specified  NS     No special share type specified  Y                3030029
+   5 │ S4        SB         Share Type    Shares of Beneficial Interest    SB     Shares of Beneficial Interest    Y                3030049
+   6 │ S4        UG         Share Type    Units General                    UG     Units General                    Y                3030057
+4×7 DataFrame
+ Row │ flagtype  flagvalue  flagtypedesc   flagdesc        flagdef                flagcoverageflg  flagkey
+     │ String?   String?    String?        String?         String?                String?          Int32?
+─────┼─────────────────────────────────────────────────────────────────────────────────────────────────────
+   1 │ S3        DERV       Security Type  Derivative      DERV   Derivative      Y                2990005
+   2 │ S3        EQTY       Security Type  Equity          EQTY   Equity          Y                2990009
+   3 │ S3        FUND       Security Type  Fund            FUND   Fund            Y                2990013
+   4 │ S3        N/A        Security Type  Not Applicable  N/A    Not Applicable  Y                2990017
+5×7 DataFrame
+ Row │ flagtype  flagvalue  flagtypedesc       flagdesc                flagdef                        flagcoverageflg  flagkey
+     │ String?   String?    String?            String?                 String?                        String?          Int32?
+─────┼─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+   1 │ S2        ATR        Security Sub-Type  Americus Trust          ATR    Americus Trust          Y                2950001
+   2 │ S2        CEF        Security Sub-Type  Closed End Fund         CEF    Closed End Fund         Y                2950005
+   3 │ S2        COM        Security Sub-Type  Common                  COM    Common                  Y                2950017
+   4 │ S2        ETF        Security Sub-Type  Exchange Traded Fund    ETF    Exchange Traded Fund    Y                2950025
+   5 │ S2        UNK        Security Sub-Type  Unknown or Unspecified  UNK    Unknown or Unspecified  Y                2950061
+2×7 DataFrame
+ Row │ flagtype  flagvalue  flagtypedesc             flagdesc  flagdef                                                              flagcoverageflg  flagkey
+     │ String?   String?    String?                  String?   String?                                                              String?          Int32?
+─────┼───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+   1 │ YX        N          Yes No Unavailable Flag  No        No - The flag is false - See Item Info file for more details on use  Y                3430001
+   2 │ YX        Y          Yes No Unavailable Flag  Yes       Yes- The flag is true - See Item Info file for more details on use   Y                3430009
+3×7 DataFrame
+ Row │ flagtype  flagvalue  flagtypedesc  flagdesc             flagdef                     flagcoverageflg  flagkey
+     │ String?   String?    String?       String?              String?                     String?          Int32?
+─────┼──────────────────────────────────────────────────────────────────────────────────────────────────────────────
+   1 │ IT        ACOR       Issuer Type   Assumed Corporation  ACOR   Assumed Corporation  Y                2430001
+   2 │ IT        CORP       Issuer Type   Corporation          CORP   Corporation          Y                2430005
+   3 │ IT        REIT       Issuer Type   REIT                 REIT   REIT                 Y                2430037
+```
 
 The same cross-tabulation, restricted to the flag values of common shares:
 
@@ -197,7 +292,31 @@ stock_info_hist_subset = @rsubset(stock_info_hist,
     unique(select(stock_info_hist_subset, :permno, flags...)),
     on = :permno) |>
     groupby(__, [:shrcd; flags]) |>
-    combine(__, nrow)
+    combine(__, nrow) |>
+    sort(__, :nrow, rev = true)
+```
+```
+48×7 DataFrame
+ Row │ shrcd   sharetype  securitytype  securitysubtype  usincflg  issuertype  nrow
+     │ Int16?  String?    String?       String?          String?   String?     Int64
+─────┼───────────────────────────────────────────────────────────────────────────────
+   1 │     11  NS         EQTY          COM              Y         CORP        18428
+   2 │     10  NS         EQTY          COM              Y         ACOR         8708
+   3 │     73  missing    missing       missing          missing   missing      5688
+   4 │     12  missing    missing       missing          missing   missing      2595
+   5 │     31  missing    missing       missing          missing   missing      1279
+   6 │     14  missing    missing       missing          missing   missing       729
+   7 │     44  missing    missing       missing          missing   missing       579
+   8 │     18  missing    missing       missing          missing   missing       453
+  ⋮  │   ⋮         ⋮           ⋮               ⋮            ⋮          ⋮         ⋮
+  42 │     81  NS         EQTY          COM              Y         CORP            2
+  43 │     42  NS         EQTY          COM              Y         CORP            1
+  44 │     12  NS         EQTY          COM              Y         ACOR            1
+  45 │     44  NS         EQTY          COM              Y         CORP            1
+  46 │     71  NS         EQTY          COM              Y         ACOR            1
+  47 │     20  missing    missing       missing          missing   missing         1
+  48 │     81  missing    missing       missing          missing   missing         1
+                                                                      33 rows omitted
 ```
 
 CRSP's [cross reference guide](https://www.crsp.org/wp-content/uploads/guides/CRSP_Cross_Reference_Guide_1.0_to_2.0.pdf)
@@ -215,7 +334,32 @@ stock_info_hist_subset = @rsubset(stock_info_hist,
     :primaryexch ∈ ["N", "A", "Q"])
 @p innerjoin(stock_names, select(stock_info_hist_subset, :permno, :primaryexch),
              on = :permno) |>
-    unique(__, [:exchcd, :primaryexch])
+    unique(__, [:exchcd, :primaryexch]) |>
+    select(__, :exchcd, :primaryexch) |>
+    sort(__, [:exchcd, :primaryexch])
+```
+```
+49×2 DataFrame
+ Row │ exchcd  primaryexch
+     │ Int16?  String?
+─────┼─────────────────────
+   1 │     -2  A
+   2 │     -2  N
+   3 │     -2  Q
+   4 │     -1  A
+   5 │     -1  N
+   6 │     -1  Q
+   7 │      0  A
+   8 │      0  N
+  ⋮  │   ⋮          ⋮
+  43 │     31  Q
+  44 │     32  A
+  45 │     32  N
+  46 │     32  Q
+  47 │     33  A
+  48 │     33  N
+  49 │     33  Q
+            34 rows omitted
 ```
 
 Halted and suspended trading are excluded with `conditionaltype` and `tradingstatusflg`:
@@ -226,6 +370,26 @@ stock_info_hist_subset = @rsubset(stock_info_hist,
     :tradingstatusflg == "A")
 get_info_flag("conditionaltype") |> see
 get_info_flag("TradingStatusFlg") |> see
+```
+```
+5×7 DataFrame
+ Row │ flagtype  flagvalue  flagtypedesc      flagdesc                 flagdef                         flagcoverageflg  flagkey
+     │ String?   String?    String?           String?                  String?                         String?          Int32?
+─────┼──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+   1 │ CT        N/A        Conditional Type  Not Applicable           N/A    Not Applicable           Y                1670013
+   2 │ CT        NT         Conditional Type  Not Tracked              NT     Not Tracked              Y                1670021
+   3 │ CT        NW         Conditional Type  Non-Leading When Issued  NW     Non-Leading When Issued  Y                1670025
+   4 │ CT        RW         Conditional Type  Regular Way              RW     Regular Way              Y                1670029
+   5 │ CT        WI         Conditional Type  When Issued              WI     When Issued              Y                1670031
+5×7 DataFrame
+ Row │ flagtype  flagvalue  flagtypedesc    flagdesc                flagdef                        flagcoverageflg  flagkey
+     │ String?   String?    String?         String?                 String?                        String?          Int32?
+─────┼──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+   1 │ TS        A          Trading Status  Active                  A      Active                  Y                3230005
+   2 │ TS        D          Trading Status  Delisted                D      Delisted                Y                3230009
+   3 │ TS        H          Trading Status  Halted                  H      Halted                  Y                3230013
+   4 │ TS        S          Trading Status  Suspended               S      Suspended               Y                3230029
+   5 │ TS        X          Trading Status  Unknown or Unavailable  X      Unknown or Unavailable  Y                3230033
 ```
 
 ## Delisting returns
@@ -287,6 +451,18 @@ build_MSF!(df_siz)                     # adds :ret_adj
 
 df_ciz = import_MSF_v2(wrds_conn; date_range = dr)
 build_MSF_v2!(df_ciz; logging_level = :info)  # adds mthret_adj, mthret_adj_src
+combine(groupby(df_ciz, :mthret_adj_src), nrow)
+```
+```
+5×2 DataFrame
+ Row │ mthret_adj_src  nrow
+     │ Symbol          Int64
+─────┼────────────────────────
+   1 │ crsp            151315
+   2 │ imputed            130
+   3 │ unavailable         14
+   4 │ delret               5
+   5 │ partial              3
 ```
 
 Both functions keep the trading return when the delisting return is unavailable and the delisting
@@ -327,6 +503,15 @@ combine(groupby(cmp, :mthret_adj_src),
     nrow => :n,
     [:ret_adj, :mthret_adj] =>
         ((a, b) -> mean(abs.(skipmissing(a .- b)))) => :mean_abs_diff)
+```
+```
+3×3 DataFrame
+ Row │ mthret_adj_src  n       mean_abs_diff
+     │ Symbol          Int64   Float64
+─────┼───────────────────────────────────────
+   1 │ crsp            149964    0.000165528
+   2 │ imputed              7    0.243834
+   3 │ unavailable          1    0.222666
 ```
 
 The two versions are **not** expected to agree exactly even outside delisting months. CIZ compounds
