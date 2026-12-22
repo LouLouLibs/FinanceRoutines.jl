@@ -1,5 +1,17 @@
 # FinanceRoutines.jl Changelog
 
+## v0.7.1
+
+Documentation release; no change to the package's behavior.
+
+- The documentation is built with DocumenterVitepress. The guides are rewritten: one page per data
+  source (Fama-French, Treasury yield curve, Z.1, CRSP and Compustat) and per analytics tool, with
+  figures built from public data at each build, in light and dark versions.
+- The SIZ to CIZ guide shows the output of its examples (CRSP metadata and summary statistics).
+- New README.
+- Docstrings: `build_Funda`; `import_FF3` notes that `path` works offline.
+- CI: `actions/checkout` v7, `codecov/codecov-action` v7.
+
 ## v0.7.0
 
 ### Z.1 Financial Accounts (flow of funds)
