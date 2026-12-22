@@ -20,13 +20,22 @@ if isfile(cache)
     universe.datem = MonthlyDate.(universe.datem)
 else
     user, password = get(ENV, "WRDS_USERNAME", ""), get(ENV, "WRDS_PWD", "")   # empty: prompt
-    msf = with_wrds_connection(; user, password) do conn
-        import_MSF_v2(conn; common_stock_only = true, delisting = false, logging_level = :info)
+    # one decade per query on a single connection (one Duo push): the full file in one query can
+    # stall, and only the monthly totals of each decade are kept
+    decades = [(max(Date(y, 1, 1), Date(1925, 12, 1)), min(Date(y + 9, 12, 31), today()))
+               for y in 1920:10:year(today())]
+    universe = with_wrds_connection(; user, password) do conn
+        parts = map(decades) do (from, to)
+            msf = import_MSF_v2(conn; date_range = (from, to), common_stock_only = true,
+                                delisting = false, logging_level = :info)
+            println("$(from) to $(to): $(nrow(msf)) security-months")
+            # securities (permnos, not firms) and their total market value, by month
+            combine(groupby(msf, :datem),
+                :permno => (p -> length(unique(p))) => :securities,
+                :mthcap => (c -> sum(skipmissing(c)) / 1e9) => :market_cap_tn)   # $ thousands
+        end
+        reduce(vcat, parts)
     end
-    # securities (permnos, not firms) and their total market value, by month
-    universe = combine(groupby(msf, :datem),
-        :permno => (p -> length(unique(p))) => :securities,
-        :mthcap => (c -> sum(skipmissing(c)) / 1e9) => :market_cap_tn)   # mthcap: $ thousands
     sort!(universe, :datem)
     filter!(row -> row.datem < MonthlyDate(today()), universe)
     CSV.write(cache, transform(universe, :datem => ByRow(d -> Date(d)) => :datem))
