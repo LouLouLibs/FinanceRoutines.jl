@@ -108,7 +108,9 @@ Clean up the compustat funda file download from crsp (see `import_Funda`)
 - `df_funda::DataFrame`: A standard dataframe with compustat data (minimum variables are in `import_Funda`)
 
 # Keywords
-- `clean_cols::Bool`: Clean up the columns of the dataframe to be of type Float64; Default is `false` and leaves the Decimal type intact
+- `clean_cols::Bool`: convert `Decimal` (and other non-`Float64` floating-point) columns to
+  `Float64`. Imports since v0.6 already return `Float64`; this serves data downloaded with older
+  versions. Default `false`.
 - `logging_level::Symbol`: progress messages at `:none` (default), `:info` or `:debug`
   (`verbose=true` is deprecated: use `logging_level=:info`)
 

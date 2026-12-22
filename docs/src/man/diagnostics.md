@@ -35,24 +35,16 @@ df = DataFrame(
 
 ## Run the checks
 
-`diagnose` looks for the identifier in `permno` and detects the date, return and price columns by
-name. The date column here, `datem`, is not detected:
+`diagnose` detects the identifier, date, return and price columns by name:
 
 ```@example diag
 report = diagnose(df)
 report[:columns_checked]
 ```
 
-Without a date column there is no duplicate check, and the report has no `:duplicate_keys` entry:
+The duplicate check counts the rows that repeat an (identifier, date) pair:
 
 ```@example diag
-haskey(report, :duplicate_keys)
-```
-
-Pass the date column by name:
-
-```@example diag
-report = diagnose(df; date_col = :datem)
 report[:duplicate_keys]
 ```
 
@@ -98,21 +90,20 @@ Each column keyword takes a name, `:auto` or `nothing`:
 
 | Keyword | Default | `:auto` detects |
 |:---|:---|:---|
-| `id_col` | `:permno` | `permno`, `gvkey` |
-| `date_col` | `:auto` | `date`, `mthcaldt`, `dlycaldt`, `datadate` |
+| `id_col` | `:auto` | `permno`, `gvkey` |
+| `date_col` | `:auto` | `date`, `mthcaldt`, `dlycaldt`, `datadate`, `datem`, `dateq` |
 | `ret_col` | `:auto` | `ret`, `mthret`, `dlyret` |
 | `price_col` | `:auto` | `prc`, `mthprc`, `dlyprc` |
 
-`nothing` skips the check. A name that is not a column of the data prints a warning and skips the
-check. This matters for Compustat data: the default `id_col` is `:permno`, not `:auto`, so pass
-`id_col = :gvkey` (or `:auto`), or the duplicate check is skipped with a warning. `datadate` is
-detected:
+`:auto` takes the first of the listed columns present in the data. `nothing` skips the check. A
+name that is not a column of the data prints a warning and skips the check. Compustat data is
+detected through `gvkey` and `datadate`:
 
 ```@example diag
 funda = DataFrame(gvkey = ["001004", "001004", "001045"],
                   datadate = Date.(2023, [5, 5, 12], [31, 31, 31]),
                   at = [2771.0, 2771.0, missing])
-report = diagnose(funda; id_col = :gvkey)
+report = diagnose(funda)
 (report[:duplicate_keys], report[:missing_rates][:at])
 ```
 

@@ -7,7 +7,7 @@
 
 # --------------------------------------------------------------------------------------------------
 """
-    diagnose(df; id_col=:permno, date_col=:auto, ret_col=:auto, price_col=:auto)
+    diagnose(df; id_col=:auto, date_col=:auto, ret_col=:auto, price_col=:auto)
 
 Run data quality diagnostics on a financial DataFrame.
 
@@ -17,8 +17,9 @@ Run data quality diagnostics on a financial DataFrame.
 # Keywords
 Each column keyword takes a column name, `:auto` (detect the legacy or CIZ name) or `nothing`
 (skip the check). A column named explicitly but absent from `df` triggers a warning.
-- `id_col=:permno`: Entity identifier column (`:auto` detects `:permno` or `:gvkey`)
-- `date_col=:auto`: Date column; detects `:date`, `:mthcaldt`, `:dlycaldt`, `:datadate`
+- `id_col=:auto`: Entity identifier column; detects `:permno`, `:gvkey`
+- `date_col=:auto`: Date column; detects `:date`, `:mthcaldt`, `:dlycaldt`, `:datadate`, `:datem`,
+  `:dateq` (the first one present)
 - `ret_col=:auto`: Return column; detects `:ret`, `:mthret`, `:dlyret`
 - `price_col=:auto`: Price column; detects `:prc`, `:mthprc`, `:dlyprc`
 
@@ -42,14 +43,14 @@ report[:suspicious_values]  # ["3 returns above +100%"]
 ```
 """
 function diagnose(df::AbstractDataFrame;
-    id_col::Union{Nothing,Symbol}=:permno,
+    id_col::Union{Nothing,Symbol}=:auto,
     date_col::Union{Nothing,Symbol}=:auto,
     ret_col::Union{Nothing,Symbol}=:auto,
     price_col::Union{Nothing,Symbol}=:auto)
 
     cols = propertynames(df)
     id_col    = _diagnose_column(cols, id_col, "id_col", [:permno, :gvkey])
-    date_col  = _diagnose_column(cols, date_col, "date_col", [:date, :mthcaldt, :dlycaldt, :datadate])
+    date_col  = _diagnose_column(cols, date_col, "date_col", [:date, :mthcaldt, :dlycaldt, :datadate, :datem, :dateq])
     ret_col   = _diagnose_column(cols, ret_col, "ret_col", [:ret, :mthret, :dlyret])
     price_col = _diagnose_column(cols, price_col, "price_col", [:prc, :mthprc, :dlyprc])
 

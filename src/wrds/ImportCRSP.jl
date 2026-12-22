@@ -148,7 +148,9 @@ Clean up the legacy CRSP Monthly Stock File (see [`import_MSF`](@ref)): add the 
 - `save::String`: Save a gzip version of the data on path `\$save/msf.csv.gz`; Default does not save the data.
 - `trim_cols::Bool`: Only keep a subset of relevant columns in the final dataset: `permno`,
   `date`, `datem`, `ret`, `ret_adj`, `mktcap`, `l1m_mktcap`, `retx`, `naics`, `hsiccd` and `siccd` when present
-- `clean_cols::Bool`: Clean up the columns of the dataframe to be of type Float64; Default is `false` and leaves the Decimal type intact
+- `clean_cols::Bool`: convert `Decimal` (and other non-`Float64` floating-point) columns to
+  `Float64`. Imports since v0.6 already return `Float64`; this serves data downloaded with older
+  versions. Default `false`.
 - `logging_level::Symbol`: progress messages at `:none` (default), `:info` or `:debug`
   (`verbose=true` is deprecated: use `logging_level=:info`)
 
@@ -304,7 +306,9 @@ or check the valuation date when constructing signals that must be known at mont
   delistings with no reported delisting return. Defaults to `-0.30` following Shumway (1997).
   Pass `nothing` to disable imputation.
 - `save::String`: write a gzipped copy to `\$save/msf_v2.csv.gz`.
-- `clean_cols::Bool`: convert `Decimal` columns to `Float64`.
+- `clean_cols::Bool`: convert `Decimal` (and other non-`Float64` floating-point) columns to
+  `Float64`. Imports since v0.6 already return `Float64`; this serves data downloaded with older
+  versions. Default `false`.
 - `logging_level::Symbol`: `:info` (or `:debug`) reports how many rows fell into each
   `mthret_adj_src` bucket; `:none` (default) is quiet. `verbose=true` is deprecated: use
   `logging_level=:info`.
