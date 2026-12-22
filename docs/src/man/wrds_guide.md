@@ -1,33 +1,48 @@
-# WRDS User Guide
+# CRSP and Compustat
 
+The WRDS imports read CRSP and Compustat from the WRDS Postgres server and return them as
+`DataFrame`s, with the conventions of the rest of the package: a `datem` column for monthly data,
+decimal returns, `missing` for missing values. They need a WRDS subscription; the code on this page
+is not run when this site is built.
 
-## Opening a WRDS connection
-
-Since we are about to download data from CRSP we set up a connection with our WRDS credentials
-```julia
+```@setup wrds
 using FinanceRoutines
-using DataFrames, Dates
-using FixedEffectModels # for regressions
-wrds_conn = FinanceRoutines.open_wrds_pg()
-const date_init = Date("2010-01-01")
+include(pkgdir(FinanceRoutines, "docs", "figtheme.jl"))
+```
+
+```@example wrds
+committed_figure("crsp_universe", "../assets"; alt = "Number of US common stocks and their total market value in CRSP since 1926", caption = "Source: CRSP monthly stock file (CIZ, <code>crsp.msf_v2</code>), through WRDS. Securities (permnos) that pass the default filters of <code>import_MSF_v2</code>, listed in the SIZ to CIZ guide; market value is the sum of <code>mthcap</code>. Made with <code>docs/scripts/wrds_figure.jl</code>; the date it was made is in the figure. Shaded intervals indicate NBER recessions.") # hide
 ```
 
 
-## Download the monthly stock file from CRSP
+## WRDS connection
 
+Every connection sends a Duo push, so open one and reuse it (see
+[Getting started](getting_started.md) for credentials and `with_wrds_connection`):
 
-Import the monthly stock file
 ```julia
-df_msf = import_MSF_v2(wrds_conn; date_range = (date_init, Dates.today())); 
-select!(df_msf, :permno, :mthcaldt=>:date, :datem, :mthret=>:ret, :mthcap)
+using FinanceRoutines, DataFrames, Dates
+
+wrds_conn = open_wrds_pg()
+date_init = Date("2010-01-01")
 ```
 
-If you are using the old SIZ MSF files
+
+## CRSP monthly stock file
+
+The CIZ monthly stock file:
+
 ```julia
-# Import the monthly stock file
-df_msf = import_MSF(wrds_conn; date_range = (Date("1980-01-01"), Dates.today())); 
-df_msf = build_MSF!(df_msf);    # Run common processing
-# keep only what we need from the MSF
+df_msf = import_MSF_v2(wrds_conn; date_range = (date_init, Dates.today()))
+select!(df_msf, :permno, :mthcaldt => :date, :datem, :mthret => :ret, :mthcap)
+```
+
+The legacy SIZ monthly stock file:
+
+```julia
+date_range = (Date("1980-01-01"), Dates.today())
+df_msf = import_MSF(wrds_conn; date_range)
+build_MSF!(df_msf)    # market caps and delisting-adjusted returns
 select!(df_msf, :permno, :date, :datem, :ret, :mktcap)
 ```
 
@@ -46,11 +61,12 @@ return into that series for most delisting months, but `mthdelflg` records two e
 | `M` | Missing - Return Excluded | no, and the value is unavailable |
 | `N` | Not Applicable | security was active |
 
-`G` months are rare but severe: the delisting return sits in `crsp.stkdelists` and is simply
-excluded from the compounded series. Over 1990 onwards there are 60 such months under the standard
-filters, and their average delisting return is -57.5% against an average reported `mthret` of
--17.1%. One example is permno 87232 in January 2001, where `mthret` reports +100% and the delisting
-return is -68.4%.
+For observations with `mthdelflg == "G"`, CRSP reports a delisting return in `crsp.stkdelists`
+but excludes it from `mthret`. `build_MSF_v2!` compounds the two returns when `delret` is
+available. In the CIZ monthly stock file from January 1990, under the default filters of
+`import_MSF_v2` (WRDS data retrieved in August 2026), there are 60 such security-months; their
+average delisting return is -57.5%, against an average reported `mthret` of -17.1%. For permno
+87232 in January 2001, for example, `mthret` is +100% and the delisting return is -68.4%.
 
 `build_MSF_v2!` adds `mthret_adj` and a provenance column:
 
@@ -59,13 +75,20 @@ df_msf = import_MSF_v2(wrds_conn; date_range = (date_init, Dates.today()))
 build_MSF_v2!(df_msf; logging_level = :info)
 ```
 
-| `mthret_adj_src` | treatment | n (1990+) |
+| `mthret_adj_src` | treatment | security-months, 1990 on |
 |:---|:---|---:|
 | `:crsp` | `mthret` as reported | 2,139,121 |
 | `:delret` | a known `delret` compounded in | 60 |
 | `:imputed` | -0.30 compounded in, following Shumway (1997) | 685 |
 | `:partial` | `mthret` kept; delisting return incomplete | 114 |
 | `:unavailable` | `mthret` kept; no delisting return exists | 111 |
+
+The counts use the same sample as above: the CIZ monthly stock file from January 1990, default
+filters of `import_MSF_v2`, WRDS data retrieved in August 2026. The imputed value applies to
+performance-related delistings with no delisting return (`mthdelflg == "M"`). The value -0.30
+follows Shumway, T. (1997), "The Delisting Bias in CRSP Data," *Journal of Finance* 52(1),
+327–340, who estimates delisting returns of about -30% for performance-related delistings on the
+NYSE and AMEX.
 
 A G valuation can arrive after month-end. Treat the adjustment as an ex-post return
 and check when the valuation became available before using it as a signal.
@@ -90,34 +113,59 @@ positions, use `common_stock_only=false` and apply eligibility at formation.
 
 For legacy data, request `variables=["siccd", "dlstdt", "dlpdt", "dlamt"]` in
 `import_MSF`. Use the date-matched `siccd` for historical classifications because
-the header `hsiccd` can reflect later changes. Keep `trim_cols=false` to inspect the
-delisting fields. When `dlamt` is nonzero and `dlpdt <= dlstdt`, monthly `dlret`
+the header `hsiccd` can reflect later changes. Keep `trim_cols = false` (the default) in
+`build_MSF!` to inspect the delisting fields. When `dlamt` is nonzero and `dlpdt <= dlstdt`, monthly `dlret`
 can represent a partial-month trading return. Check those observations before
 applying a separate delisting loss. The package keeps its usual compounding rule.
 
-Numeric columns come back as `Float64` (Postgres `NUMERIC` is no longer read as `Decimal`), so the
-`clean_cols` option of the build functions is only needed for data downloaded with older versions.
+The WRDS reader converts PostgreSQL `NUMERIC` values to `Float64`. Integer-valued columns, such as
+identifiers and codes, are then converted to `Int`. The `clean_cols` option of the build functions
+is only needed for data downloaded with versions of the package that read `NUMERIC` as `Decimal`.
 
 The [SIZ to CIZ guide](../demo/crsp_siz_to_ciz.md) compares this with the legacy files and shows how
 to reproduce the old conventions.
 
-## Download the annual compustat funda file from WRDS
+## Compustat annual fundamentals
+
+`import_Funda` reads `comp.funda` with the standard selection of industrial-format
+(`INDFMT = 'INDL'`), standardized (`DATAFMT = 'STD'`), consolidated (`CONSOL = 'C'`) statements of
+the domestic population (`POPSRC = 'D'`). By default it also keeps only rows reported in US
+dollars or with a missing currency code (`filter_variables = Dict(:CURCD => "USD")`; pass
+`nothing` to remove this filter). `date_range` applies to `datadate`.
+
+`build_Funda!` adds book equity, `be`: stockholders' equity (`seq`; otherwise `ceq + pstk`;
+otherwise `at - lt`), plus deferred taxes and investment tax credit (`txditc`; otherwise
+`txdb + itcb`; otherwise zero), minus preferred stock (redemption value `pstkrv`; otherwise
+liquidating value `pstkl`; otherwise par value `pstk`; otherwise zero). Negative book equity is set
+to `missing`. It then sets `datey = year(datadate)` and keeps the last observation for each `gvkey`
+and `datey`; Compustat's fiscal year is in `fyear`.
 
 ```julia
-df_funda = import_Funda(wrds_conn; date_range = (date_init, Dates.today())); 
-build_Funda!(df_funda);
+df_funda = import_Funda(wrds_conn; date_range = (date_init, Dates.today()))
+build_Funda!(df_funda)
 ```
 
-## Merge both files CRSP MSF and Compustat Funda
+## Linking CRSP and Compustat
+
+`import_ccm_link` reads `crsp.ccmxpf_lnkhist` and keeps link types `LU`, `LC` and `LS` with primary
+link markers `P` and `C`; a missing link end date is set to the current date. `add_gvkey_to_msf`
+assigns the link that is valid on each observation date. An observation whose date falls in several
+link windows appears once per link, and an observation without a valid link is kept with
+`gvkey = missing`. The inner join below drops those observations, and Compustat records with no
+matching security-month.
 
 ```julia
-df_linktable = FinanceRoutines.import_ccm_link(wrds_conn)
-df_msf = add_gvkey_to_msf(df_linktable, df_msf) # add gvkey to the monthly stock file
-# merge without look-ahead (Fama-French timing): accounting data for the fiscal year ending in
-# calendar year t is matched to returns from July of t+1 to June of t+2
+df_linktable = import_ccm_link(wrds_conn)
+df_msf = add_gvkey_to_msf(df_linktable, df_msf)  # add gvkey to the stock file
+# Assign fiscal periods ending in calendar year t to returns
+# from July of t+1 through June of t+2.
 transform!(df_funda, :datadate => ByRow(d -> year(d) + 1) => :link_year)
 stock_date = :mthcaldt in propertynames(df_msf) ? :mthcaldt : :date
-transform!(df_msf, stock_date => ByRow(d -> month(d) >= 7 ? year(d) : year(d) - 1) => :link_year)
-df_ccm = innerjoin(df_msf, df_funda, on = [:gvkey, :link_year], matchmissing=:notequal)
+link_year(d) = month(d) >= 7 ? year(d) : year(d) - 1
+transform!(df_msf, stock_date => ByRow(link_year) => :link_year)
+df_ccm = innerjoin(df_msf, df_funda; on = [:gvkey, :link_year],
+                   matchmissing = :notequal)
 ```
 
+This timing follows Fama and French (1993). It does not establish when each accounting
+observation became publicly available.

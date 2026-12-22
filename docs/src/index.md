@@ -1,71 +1,51 @@
 # FinanceRoutines.jl
 
-*Some useful tools to work with academic financial data in Julia*
+`FinanceRoutines.jl` provides Julia functions for importing financial data and computing returns,
+factor exposures and bond yields. Each import returns a `DataFrame` with documented columns and
+units, dates as `Date`, `MonthlyDate`, `QuarterlyDate` or an `Int` year, and `missing` for missing
+values. The data guides describe the available series, date conventions, units and access
+requirements.
 
-## Introduction
+## Data
 
-This package provides a collection of routines for academic finance work.
-It gives you a clean pipeline from raw WRDS data (CRSP, Compustat) through to standard research datasets, plus tools for Fama-French factors, treasury yield curves, portfolio construction, and data diagnostics.
+| Data | Provider | Access | Guide |
+|:---|:---|:---|:---|
+| Fama–French three and five factors, momentum | Kenneth French's Data Library | public | [Fama-French factors](man/fama_french.md) |
+| Zero-coupon Treasury yield curve (Gürkaynak, Sack and Wright, 2007) | Federal Reserve Board | public | [Treasury yield curve](man/yield_curve_gsw.md) |
+| Financial Accounts of the United States (Z.1) | Federal Reserve Board | public | [Financial Accounts](man/z1.md) |
+| CRSP monthly and daily stock files, CIZ and legacy SIZ formats | CRSP, through WRDS | subscription | [CRSP and Compustat](man/wrds_guide.md) |
+| Compustat annual fundamentals, CRSP–Compustat link | S&P Global, through WRDS | subscription | [CRSP and Compustat](man/wrds_guide.md) |
 
-File [issues](https://github.com/louloulibs/FinanceRoutines.jl/issues) for comments.
+## Analytics
 
+- [Rolling betas](demo/beta.md): rolling-window regressions
+- [Portfolio returns](man/portfolios.md): equal- and value-weighted, by group
+- [Event studies](man/event_study.md): cumulative and buy-and-hold abnormal returns (experimental)
+- [Data diagnostics](man/diagnostics.md): missing values, duplicate keys, implausible values
+- [Bond yields](man/bond_pricing.md): yield to maturity of a coupon bond, including Excel's `YIELD`
 
-## Installation
-
-`FinanceRoutines.jl` is a registered package in the [`loulouJL`](https://github.com/LouLouLibs/loulouJL) registry.
-You can install it via the Julia package manager:
+## Example
 
 ```julia
-using Pkg
-pkg"registry add https://github.com/LouLouLibs/loulouJL.git"
-Pkg.add("FinanceRoutines")
+using FinanceRoutines
+
+ff = import_FF3()                          # Fama-French factors, monthly
+gsw = import_gsw_parameters()              # Treasury curve parameters, daily
+gsw_add_yields!(gsw, [1, 10])              # adds yield_1y and yield_10y
+z1 = import_Z1(:household_balance_sheet)   # Financial Accounts, quarterly
 ```
 
-Or install directly from GitHub:
-```julia
-import Pkg
-Pkg.add("https://github.com/louloulibs/FinanceRoutines.jl")
+## Install
+
+The package is in the [`loulouJL`](https://github.com/LouLouLibs/loulouJL) registry and needs Julia
+1.10 or later:
+
+```
+pkg> registry add https://github.com/LouLouLibs/loulouJL
+pkg> add FinanceRoutines
 ```
 
-## Usage
+See [Getting started](man/getting_started.md) for WRDS authentication, data conventions and
+citation guidance.
 
-  - WRDS (CRSP, Compustat)
-    + [WRDS User Guide](@ref) — download and merge CRSP/Compustat data
-    + [Transitioning to the new CRSP file format](@ref) — SIZ to CIZ migration
-
-  - Fama-French factors
-    + `import_FF3()` — 3-factor model (market, size, value)
-    + `import_FF5()` — 5-factor model (adds profitability, investment)
-    + `import_FF_momentum()` — momentum factor
-    + All support `:daily`, `:monthly`, `:annual` frequencies
-
-  - Treasury yield curves
-    + [Import Yield Curve Data](@ref) — GSW parameters, yields, prices, bond returns
-
-  - Federal Reserve Financial Accounts (Z.1, flow of funds)
-    + [Z.1 Financial Accounts (Flow of Funds)](@ref) — sector balance sheets, flows and holdings, by release
-
-  - Portfolio analytics
-    + `calculate_portfolio_returns` — equal/value-weighted returns with optional grouping
-    + `calculate_rolling_betas` — rolling window factor regressions
-    + `event_study` — CARs and BHARs with market-adjusted, market model, or mean-adjusted methods (experimental)
-    + `diagnose` — missing rates, duplicates, suspicious values
-
-  - Demos
-    + [Estimating Stock Betas](@ref) — unconditional and rolling betas
-    + [Advanced WRDS](@ref) — custom Postgres queries
-
-## Other Resources
-
-There are multiple online resources on using the WRDS Postgres database and build the standard finance and accounting datasets:
-  
-  - Ian D. Gow and Tony Ding: *"Empirical Research in Accounting: Tools and Methods"*; available [here](https://iangow.github.io/far_book/)
-  - Chen, Andrew Y. and Tom Zimmermann: *"Open Source Cross-Sectional Asset Pricing"*; 2022, 27:2; available [here](https://www.openassetpricing.com/code/)
-  - Christoph Scheuch, Stefan Voigt, Patrick Weiss: *"Tidy Finance with R"*; 2023; Chapman & Hall; available [here](https://www.tidy-finance.org/r/)
-
-
-
-## Index
-
-```@index
-```
+Report bugs on [GitHub](https://github.com/LouLouLibs/FinanceRoutines.jl/issues).

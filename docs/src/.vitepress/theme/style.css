@@ -1,0 +1,442 @@
+/* Customize default theme styling by overriding CSS variables:
+https://github.com/vuejs/vitepress/blob/main/src/client/theme-default/styles/vars.css */
+/* Example */
+/* https://github.com/vuejs/vitepress/blob/main/template/.vitepress/theme/style.css */
+
+.VPHero .clip {
+  white-space: pre;
+  max-width: 600px;
+}
+
+/* Fonts */
+@font-face {
+  font-family: JuliaMono-Regular;
+  src: url("https://cdn.jsdelivr.net/gh/cormullion/juliamono/webfonts/JuliaMono-Regular.woff2");
+}
+
+:root {
+scroll-behavior: smooth;
+/* Typography */
+--vp-font-family-base: "Barlow", "Inter var experimental", "Inter var",
+  -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Oxygen, Ubuntu,
+  Cantarell, "Fira Sans", "Droid Sans", "Helvetica Neue", sans-serif;
+
+/* Code Snippet font */
+--vp-font-family-mono: JuliaMono-Regular, monospace;
+}
+
+/* Disable contextual alternates (kind of like ligatures but different) in monospace, 
+ which turns `/>` to an up arrow and `|>` (the Julia pipe symbol) to an up arrow as well. */
+.mono-no-substitutions {
+font-family: "JuliaMono-Regular", monospace;
+font-feature-settings: "calt" off;
+}
+
+.mono-no-substitutions-alt {
+font-family: "JuliaMono-Regular", monospace;
+font-variant-ligatures: none;
+}
+
+pre, code {
+font-family: "JuliaMono-Regular", monospace;
+font-feature-settings: "calt" off;
+}
+
+/* Colors */
+:root {
+  --julia-blue: #4063D8;
+  --julia-purple: #9558B2;
+  --julia-red: #CB3C33;
+  --julia-green: #389826;
+
+  --vp-c-brand: #0087d7;
+  --vp-c-brand-1: #0890df;
+  --vp-c-brand-2: #0599ef;
+  --vp-c-brand-3: #0c9ff4;
+  --vp-c-brand-light: #0087d7;
+  --vp-c-brand-dark: #5fd7ff;
+  --vp-c-brand-dimm: #212425;
+
+  /* Greens */
+  --vp-dark-green: #155f3e; /* Main accent green */
+  --vp-dark-green-dark: #2b855c;
+  --vp-dark-green-light: #42d392;
+  --vp-dark-green-lighter: #35eb9a;
+    /* Complementary Colors */
+  --vp-dark-gray: #1e1e1e;
+  --vp-dark-gray-soft: #2a2a2a;
+  --vp-dark-gray-mute: #242424;
+  --vp-light-gray: #d1d5db;
+  --vp-tip-bg: rgb(254, 254, 254);
+
+  /* Text Colors */
+  --vp-dark-text: #e5e5e5; /* Primary text color */
+  --vp-dark-subtext: #c1c1c1; /* Subtle text */
+  --vp-source-text: #e5e5e5;
+  /* custom tip */
+  --vp-custom-block-tip-border: var(--vp-c-brand-light);
+  --vp-custom-block-tip-bg: var(--vp-tip-bg);
+}
+
+ /* Reset text color of code blocks to default text color
+  * Vitepress uses --vp-c-brand-1 by default, which makes code look like links (#377) */
+:root {
+  --vp-code-color: var(--vp-c-text-1);
+}
+.custom-block.tip code {
+  color: var(--vp-c-text-1);
+  background-color: var(--vp-code-bg);
+}
+.custom-block.tip a>code {
+  color:var(--vp-c-tip-1);
+}
+
+ /* Component: Button */
+:root {
+  --vp-button-brand-border: var(--vp-light-gray);
+  --vp-button-brand-bg: var(--vp-c-brand-light);
+  --vp-button-brand-hover-border: var(--vp-c-bg-alt);
+  --vp-button-brand-hover-bg: var(--julia-blue);
+}
+
+/* Component: Home */
+:root {
+  --vp-home-hero-name-color: transparent;
+  --vp-home-hero-name-background: -webkit-linear-gradient(
+    120deg,
+    #9558B2 30%,
+    #CB3C33
+  );
+
+  --vp-home-hero-image-background-image: linear-gradient(
+    -145deg,
+    #9558b282 30%,
+    #3798269a 30%,
+    #cb3d33e3 
+  );
+  --vp-home-hero-image-filter: blur(40px);
+}
+
+/* Hero Section */
+:root.dark {
+  --vp-home-hero-name-color: transparent;
+  --vp-home-hero-name-background: -webkit-linear-gradient(
+    120deg,
+    var(--julia-purple) 15%,
+    var(--vp-dark-green-light),
+    var(--vp-dark-green)
+
+  );
+  --vp-home-hero-image-background-image: linear-gradient(
+    -45deg,
+    var(--vp-dark-green) 30%,
+    var(--vp-dark-green-light),
+    var(--vp-dark-gray) 30%
+  );
+  --vp-home-hero-image-filter: blur(56px);
+}
+
+:root.dark {
+  /* custom tip */
+  --vp-custom-block-tip-border: var(--vp-dark-green-dark);
+  --vp-custom-block-tip-text: var(--vp-dark-subtext);
+  --vp-custom-block-tip-bg: var(--vp-dark-gray-mute);
+}
+
+/**
+ * Colors links
+ * -------------------------------------------------------------------------- */
+
+.dark {
+  --vp-c-brand: var(--vp-dark-green-light);
+  --vp-button-brand-border: var(--vp-dark-green-lighter);
+  --vp-button-brand-bg: var(--vp-dark-green);
+  --vp-c-brand-1: var(--vp-dark-green-light);
+  --vp-c-brand-2: var(--vp-dark-green-lighter);
+  --vp-c-brand-3: var(--vp-dark-green);
+}
+
+@media (min-width: 640px) {
+  :root {
+    --vp-home-hero-image-filter: blur(56px);
+  }
+}
+
+@media (min-width: 960px) {
+  :root {
+    --vp-home-hero-image-filter: blur(72px);
+  }
+}
+/* Component: MathJax */
+
+
+.mjx-scroll-wrapper {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  text-align: center;
+}
+
+mjx-container {
+  display: inline-block;
+  padding: 0.5rem 0;
+  margin: auto 2px -2px;
+  overflow: visible !important;  /* Override MathJax's overflow */
+  text-align: left;
+}
+
+mjx-container > svg {
+  display: inline-block;
+  height: auto;
+}
+
+mjx-container > svg[data-labels="true"] {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+/* @mdit/plugin-mathjax theming refs */
+
+mjx-container svg path {
+  fill: currentColor !important;
+  stroke: currentColor !important;
+}
+
+.MathJax_ref {
+  color: var(--vp-c-brand-1);
+}
+
+.MathJax_ref:hover {
+  color: var(--vp-c-brand-2);
+  cursor: pointer;
+}
+
+/* ===== Custom colors for input and output code blocks ===== */
+:root {
+  /* --vp-c-bg-input: #eef0f3; */
+  --vp-c-bg-output: #fbfbfb;
+  --vp-c-bg-output-outline: #e2e2e3;
+}
+
+.dark {
+  /* --vp-c-bg-input: #1a1a1a; */
+  --vp-c-bg-output: #1a1a1a;
+  --vp-c-bg-output-outline: #2e2e32;
+}
+
+/*
+.language-julia {
+  background-color: var(--vp-c-bg-input) !important;
+}
+*/
+
+.language- {
+  background-color: var(--vp-c-bg-output) !important;
+  outline: 1px solid var(--vp-c-bg-output-outline);
+}
+
+/* Julia REPL prompt syntax highlighting */
+/* prompt token behavior */
+.vp-doc .shiki .repl-prompt {
+  opacity: 1.0;
+  user-select: none;
+}
+
+:root:not(.dark) .vp-doc .shiki .repl-prompt-julia {
+  color: var(--vp-dark-green);
+}
+
+:root:not(.dark) .vp-doc .shiki .repl-prompt-pkg {
+  color: var(--vp-c-brand-light);
+}
+
+.dark .vp-doc .shiki .repl-prompt-julia {
+  color: var(--vp-dark-green-light);
+}
+
+.dark .vp-doc .shiki .repl-prompt-pkg {
+  color: var(--vp-c-brand-dark);
+}
+
+/* ===== Sidebar Drawer Toggle ===== */
+/* Smooth transitions for sidebar collapse/expand on desktop */
+@media (min-width: 960px) {
+  .VPSidebar {
+    transition: transform 0.35s cubic-bezier(0.4, 0, 0.2, 1),
+                opacity 0.25s ease;
+  }
+
+  .VPContent.has-sidebar {
+    transition: padding-left 0.35s cubic-bezier(0.4, 0, 0.2, 1),
+                padding-right 0.35s cubic-bezier(0.4, 0, 0.2, 1);
+  }
+
+  /* Smooth transitions for navbar elements (needed for expand-back too) */
+  .VPNavBar.has-sidebar .content {
+    transition: padding-left 0.35s cubic-bezier(0.4, 0, 0.2, 1) !important;
+  }
+
+  .VPNavBar.has-sidebar .divider {
+    transition: padding-left 0.35s cubic-bezier(0.4, 0, 0.2, 1) !important;
+  }
+
+  .VPNavBar.has-sidebar .title {
+    transition: width 0.35s cubic-bezier(0.4, 0, 0.2, 1),
+                padding 0.35s cubic-bezier(0.4, 0, 0.2, 1),
+                opacity 0.25s ease !important;
+  }
+
+  /* Collapsed state: zero the sidebar width variable so all layout formulas
+     (VitePress defaults + Enhanced Readabilities plugin) adjust automatically */
+  html.sidebar-drawer-collapsed {
+    --vp-sidebar-width: 0px !important;
+  }
+
+  html.sidebar-drawer-collapsed .VPSidebar {
+    transform: translateX(-100%);
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  /* Original width mode only: let content fill space up to the aside */
+  html.sidebar-drawer-collapsed
+    body:not(.VPNolebaseEnhancedReadabilitiesLayoutSwitchFullWidth):not(.VPNolebaseEnhancedReadabilitiesLayoutSwitchSidebarWidthAdjustableOnly):not(.VPNolebaseEnhancedReadabilitiesLayoutSwitchBothWidthAdjustable)
+    .VPDoc.has-sidebar .container {
+    display: flex;
+    justify-content: center;
+    max-width: 992px;
+  }
+
+  html.sidebar-drawer-collapsed
+    body:not(.VPNolebaseEnhancedReadabilitiesLayoutSwitchFullWidth):not(.VPNolebaseEnhancedReadabilitiesLayoutSwitchSidebarWidthAdjustableOnly):not(.VPNolebaseEnhancedReadabilitiesLayoutSwitchBothWidthAdjustable)
+    .VPDoc.has-sidebar .content-container {
+    max-width: none;
+  }
+
+  /* Collapse the navbar title area (site logo + name) */
+  html.sidebar-drawer-collapsed .VPNavBar.has-sidebar .title,
+  html.sidebar-drawer-collapsed .VPNavBar.has-sidebar > .wrapper > .container > .title {
+    width: 0 !important;
+    overflow: hidden;
+    opacity: 0;
+    padding: 0 !important;
+    pointer-events: none;
+  }
+
+  /* Move drawer button closer to the edge */
+  html.sidebar-drawer-collapsed .VPNavBar.has-sidebar .content,
+  html.sidebar-drawer-collapsed .VPNavBar.has-sidebar > .wrapper > .container > .content {
+    padding-left: 8px !important;
+  }
+}
+
+/* ------------------------------------------------------------------------------------------------
+   FinanceRoutines.jl (everything above is the DocumenterVitepress 0.3.10 template, unchanged)
+   Figures come in a light and a dark version (docs/figtheme.jl); show the one for the theme.
+   ------------------------------------------------------------------------------------------------ */
+.fr-figure { margin: 22px auto 26px; max-width: 820px; }
+.fr-figure img { display: block; width: 100%; height: auto; }
+.fr-figure .fr-dark { display: none; }
+.dark .fr-figure .fr-light { display: none; }
+.dark .fr-figure .fr-dark { display: block; }
+.fr-figure figcaption { font-size: 13px; line-height: 1.5; color: var(--vp-c-text-2); margin-top: 6px; }
+
+/* Denser layout: a wider text column, less padding, tighter spacing. VitePress scopes its layout
+   styles to its components, so the width rules need !important. */
+:root {
+  --vp-sidebar-width: 248px;
+  --vp-code-line-height: 1.5;
+  --vp-code-font-size: 0.85em;
+}
+@media (min-width: 960px) {
+  .VPDoc { padding: 24px 24px 0 !important; }
+  .VPDoc .content { padding: 0 24px 64px !important; }
+}
+.VPDoc:not(.has-sidebar) .content { max-width: 900px !important; }
+
+.vp-doc { font-size: 15px; }
+.vp-doc p, .vp-doc summary { margin: 10px 0; }
+.vp-doc p, .vp-doc li { line-height: 1.6; }
+.vp-doc ul, .vp-doc ol { margin: 10px 0; }
+.vp-doc li + li { margin-top: 2px; }
+.vp-doc h1 { font-size: 26px; line-height: 34px; }
+.vp-doc h2 { margin: 32px 0 10px; padding-top: 16px; font-size: 21px; line-height: 28px; }
+.vp-doc h2 .header-anchor { top: 16px; }
+.vp-doc h3 { margin: 22px 0 0; font-size: 17px; line-height: 24px; }
+.vp-doc h4 { margin: 18px 0 0; font-size: 15px; }
+.vp-doc table { margin: 12px 0; }
+.vp-doc th, .vp-doc td { padding: 4px 10px; font-size: 13.5px; }
+/* overflow-y: a line height of 1.5 at this font size is fractional, and the rounding added a
+   vertical scrollbar to one-line boxes; code blocks never need to scroll vertically */
+.vp-doc [class*='language-'] pre { padding: 10px 0; overflow-y: hidden; }
+/* VitePress sets overflow-x: auto on the box, which makes it scroll vertically as well, and its
+   copy button (40px, 12px from the top) is taller than a one-line box (33px for an output):
+   smaller button, no vertical scrolling */
+.vp-doc div[class*='language-'] { overflow-y: hidden; }
+.vp-doc [class*='language-'] > button.copy {
+  top: 4px;
+  right: 4px;
+  width: 26px;
+  height: 26px;
+  background-size: 15px;
+}
+.vp-doc [class*='language-'] code { padding: 0 16px; }
+.vp-doc .custom-block { margin: 12px 0; padding: 8px 14px; }
+.vp-doc .custom-block p { margin: 6px 0; }
+@media (min-width: 640px) {
+  .vp-doc div[class*='language-'], .vp-block { margin: 10px 0; }
+}
+
+/* The page outline sits in the left sidebar, under the current page (theme/index.ts), so the right
+   column is not used and the text takes its width. */
+.VPDoc .aside { display: none !important; }
+.VPDoc.has-aside .content-container { max-width: 900px !important; }
+.fr-outline {
+  list-style: none;
+  margin: 4px 0 10px 3px;
+  padding: 0 0 0 10px;
+  border-left: 1px solid var(--vp-c-divider);
+}
+.fr-outline li { margin: 0; }
+.fr-outline a {
+  display: block;
+  padding: 3px 0;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--vp-c-text-2);
+  transition: color 0.2s;
+}
+.fr-outline .fr-outline-h3 a { padding-left: 12px; }
+.fr-outline a:hover { color: var(--vp-c-text-1); }
+.fr-outline a.active { color: var(--vp-c-brand-1); font-weight: 600; }
+
+/* Links: the template's blue (#0890df) has 3.5:1 contrast on white; use a darker one. */
+:root:not(.dark) {
+  --vp-c-brand-1: #00669c;
+  --vp-c-brand-2: #005681;
+}
+
+/* Output of a code block: lighter than the input, set apart by a rule on the left. */
+.vp-doc div.language-julia + div.language- { margin-top: 4px; margin-bottom: 16px; }
+.vp-doc div.language- {
+  outline: none;
+  border-left: 2px solid var(--vp-c-divider);
+  border-radius: 0 !important;
+}
+.vp-doc div.language- pre { padding: 7px 0; }
+
+/* DataFrame output: DataFrames.jl sets overflow-x: scroll inline, which shows a scrollbar even
+   when the table fits; keep rows on one line with aligned digits. */
+.vp-doc div.data-frame { overflow-x: auto !important; }
+.vp-doc table.data-frame { display: table; width: max-content; margin: 8px 0 12px; }
+.vp-doc table.data-frame th,
+.vp-doc table.data-frame td {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  padding: 4px 9px;
+}
