@@ -374,6 +374,17 @@ mjx-container svg path {
 /* overflow-y: a line height of 1.5 at this font size is fractional, and the rounding added a
    vertical scrollbar to one-line boxes; code blocks never need to scroll vertically */
 .vp-doc [class*='language-'] pre { padding: 10px 0; overflow-y: hidden; }
+/* VitePress sets overflow-x: auto on the box, which makes it scroll vertically as well, and its
+   copy button (40px, 12px from the top) is taller than a one-line box (33px for an output):
+   smaller button, no vertical scrolling */
+.vp-doc div[class*='language-'] { overflow-y: hidden; }
+.vp-doc [class*='language-'] > button.copy {
+  top: 4px;
+  right: 4px;
+  width: 26px;
+  height: 26px;
+  background-size: 15px;
+}
 .vp-doc [class*='language-'] code { padding: 0 16px; }
 .vp-doc .custom-block { margin: 12px 0; padding: 8px 14px; }
 .vp-doc .custom-block p { margin: 6px 0; }
